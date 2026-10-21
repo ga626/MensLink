@@ -136,7 +136,7 @@ def main():
         if was_enabled:
             obsidian("plugin:disable", "id=" + PLUGIN)
         if had_plugin:
-            target.rename(work / "previous-plugin-original")
+            shutil.move(str(target), str(work / "previous-plugin-original"))
             moved = True
         stage.rename(target)
         installed = True
@@ -165,9 +165,9 @@ def main():
         try:
             if installed:
                 obsidian("plugin:disable", "id=" + PLUGIN)
-                target.rename(work / "failed-plugin")
+                shutil.move(str(target), str(work / "failed-plugin"))
             if moved:
-                (work / "previous-plugin-original").rename(target)
+                shutil.move(str(work / "previous-plugin-original"), str(target))
             evaluate("(async()=>{await app.plugins.loadManifests();return JSON.stringify({scanned:true})})()")
             if was_enabled:
                 obsidian("plugin:enable", "id=" + PLUGIN)
