@@ -36,7 +36,9 @@ def main():
     work.mkdir(parents=True)
     vault = work / "vault"
     config = vault / ".obsidian"
-    plugin = config / "plugins/menslink-preview"
+    plugin = config / "plugins/menslink-dev"
+    shutil.copytree(candidate, work / "candidate")
+    candidate = work / "candidate"
     shutil.copytree(candidate / "plugin", plugin)
     profile = work / "profile"
     profile.mkdir()
@@ -75,15 +77,16 @@ def main():
         # 显式仅对本次合成样本作确认；不接受任意用户文件作为参数。
         imported = cli("import", "--manifest", preview_file)
         sources.append({"source_id": imported["source_id"], "title": file.stem, "agent_allowed": imported["agent_allowed"]})
-    settings = {"synthetic": True, "sourceSha": manifest["source_sha"], "vaultRoot": str(vault),
+    settings = {"synthetic": True, "channel": "dev", "pluginId": "menslink-dev", "configDir": ".obsidian",
+                "candidateManifestSha256": receipt["candidate_manifest_sha256"], "sourceSha": manifest["source_sha"], "vaultRoot": str(vault),
                 "candidateRoot": str(candidate), "dataRoot": str(data), "runtimeRoot": str(runtime),
                 "libraryId": library, "sources": sources}
     (plugin / "data.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
-    (config / "community-plugins.json").write_text('["menslink-preview"]', encoding="utf-8")
+    (config / "community-plugins.json").write_text('["menslink-dev"]', encoding="utf-8")
     (config / "core-plugins.json").write_text("[]", encoding="utf-8")
     (config / "app.json").write_text(json.dumps({"checkForUpdates": False}), encoding="utf-8")
     (config / "appearance.json").write_text(json.dumps({"theme": "obsidian"}), encoding="utf-8")
-    (vault / "开始.md").write_text("# MensLink 开发预览\n\n本 Vault 仅含合成资料。\n\n请仅在此测试 Vault 启用 MensLink 插件，再从命令面板打开“MensLink：打开资料工作台”。\n\n可以检索“引用”“版本”“本地”，选择命中核对正文并复制固定引用。\n\n此预览只读；导入管理、持久任务与正式安装尚未接入。\n", encoding="utf-8")
+    (vault / "开始.md").write_text("# MensLink 开发版\n\n本 Vault 仅含合成资料。\n\n请仅在此测试 Vault 启用 MensLink 插件，再从命令面板打开“MensLink 开发版：打开资料工作台”。\n\n可以检索“引用”“版本”“本地”，选择命中核对正文并复制固定引用。\n\n此预览只读；导入管理、持久任务与正式安装尚未接入。\n", encoding="utf-8")
     (profile / "obsidian.json").write_text(json.dumps({"vaults": {uuid.uuid4().hex[:16]: {
         "path": str(vault), "ts": int(time.time() * 1000), "open": True}}, "updateDisabled": True}), encoding="utf-8")
     receipt.update(result="prepared", library_id=library, sources=sources)

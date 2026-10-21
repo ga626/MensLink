@@ -71,7 +71,8 @@ def main():
     shutil.copyfile(source / "LICENSE", candidate / "LICENSE")
     files = {p.relative_to(candidate).as_posix(): digest(p) for p in sorted(candidate.rglob("*")) if p.is_file()}
     manifest = {"schema": "menslink-preview-candidate/v1", "kind": receipt["kind"],
-                "source_sha": source_sha, "files": files, "runtime": ".NET 10 project runtime; not self-contained"}
+                "source_sha": source_sha, "channel": "dev", "plugin_id": "menslink-dev",
+                "files": files, "runtime": ".NET 10 project runtime; not self-contained"}
     (candidate / "candidate.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     receipt.update(result="passed", candidate=str(candidate), candidate_manifest_sha256=digest(candidate / "candidate.json"), files=files)
     save()

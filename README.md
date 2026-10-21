@@ -2,7 +2,7 @@
 
 为人和 Agent 提供有来源、版本和定位的本地知识。产品以 Obsidian 为主界面，以 Codex 为首个 Agent 接入方；用户先自行安装两个宿主，MensLink 不捆绑宿主。
 
-**当前是第一阶段开发骨架，没有安装包或正式版本。** 本机已搭建的范围与实际检查见 [当前状态](project_status/current.md)，执行顺序见 [验证与原型计划](docs/plans/validation-prototype-github.md)。Windows 10 22H2 x64 与 Windows 11 x64 是产品目标；支持情况只按真实回执填写。
+**当前有维护者自用开发候选与本机安装工具，没有公开稳定版本。** 本机已搭建的范围与实际检查见 [当前状态](project_status/current.md)，执行顺序见 [验证与原型计划](docs/plans/validation-prototype-github.md)。Windows 10 22H2 x64 与 Windows 11 x64 是产品目标；支持情况只按真实回执填写。
 
 ## 本阶段可以做什么
 
@@ -11,7 +11,7 @@
 - 用只读管道服务和官方 SDK 的 MCP 桥提供 `search/fetch/status`；默认私人来源不返回给 Agent。
 - 对重复导入、版本变化、范围、预算及撤销进行本机合成样本检查。
 
-新增 [Obsidian 三栏开发预览](docs/user/development-preview.md)：使用合成资料进行真实检索、固定版本阅读与复制引用，等待原型评审。完整插件管理、PDF/网页解析、语义检索、平台同步、安装升级、正式记忆与规则模块仍待实现。完整计划中的接口字段不代表当前程序已经支持。
+新增 [Obsidian 开发版](docs/user/development-version.md)：可在指定实际 Vault 使用独立演示资料进行真实检索、固定版本阅读与复制引用，等待原型评审。完整插件管理、PDF/网页解析、语义检索、平台同步、稳定安装升级、正式记忆与规则模块仍待实现。完整计划中的接口字段不代表当前程序已经支持。
 
 ## 本机开发
 

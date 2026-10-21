@@ -1,12 +1,12 @@
 "use strict";
 
 const { Plugin, ItemView, Notice, setIcon } = require("obsidian");
-const VIEW = "menslink-workbench";
+const VIEW = "menslink-dev-workbench";
 
 const MESSAGES = {
   invalid_argument: "请输入 1–500 个字符的字面查询。",
-  preview_not_configured: "预览尚未配置，请从项目预览入口创建合成测试库。",
-  unexpected_vault: "此预览只允许在它创建的合成 Vault 中运行。",
+  preview_not_configured: "开发版尚未配置，请重新安装开发候选。",
+  unexpected_vault: "开发版配置与当前库不匹配，请重新安装到此库。",
   candidate_mismatch: "预览文件与冻结源码不一致，请重新生成预览。",
   incompatible_library: "资料库身份或协议不一致，请重新打开项目预览。",
   library_not_initialized: "测试资料库不存在，请从预览入口重新创建。",
@@ -29,7 +29,7 @@ function el(parent, tag, className, text) {
 function button(parent, label, icon, handler, className = "") {
   const b = el(parent, "button", className);
   b.type = "button";
-  if (icon) { const i = el(b, "span", "ml-icon"); i.setAttribute("aria-hidden", "true"); setIcon(i, icon); }
+  if (icon) { const i = el(b, "span", "mld-icon"); i.setAttribute("aria-hidden", "true"); setIcon(i, icon); }
   el(b, "span", "", label);
   b.addEventListener("click", handler);
   return b;
@@ -37,7 +37,7 @@ function button(parent, label, icon, handler, className = "") {
 
 class Workbench extends ItemView {
   getViewType() { return VIEW; }
-  getDisplayText() { return "MensLink 资料工作台"; }
+  getDisplayText() { return "MensLink 开发版 · 资料工作台"; }
   getIcon() { return "library"; }
 
   constructor(leaf, plugin) {
@@ -54,16 +54,16 @@ class Workbench extends ItemView {
 
   async onOpen() {
     this.contentEl.empty();
-    this.root = el(this.contentEl, "div", "ml-workbench");
-    const header = el(this.root, "header", "ml-header");
-    const title = el(header, "div", "ml-title-group");
+    this.root = el(this.contentEl, "div", "mld-workbench");
+    const header = el(this.root, "header", "mld-header");
+    const title = el(header, "div", "mld-title-group");
     el(title, "h1", "", "资料工作台");
-    el(title, "p", "ml-muted", "在来源之间检索，在固定版本中核对。");
-    el(header, "span", "ml-preview-label", "开发预览 · 合成资料");
-    const toolbar = el(this.root, "div", "ml-toolbar");
-    const form = el(toolbar, "form", "ml-search-form");
-    const label = el(form, "label", "ml-search-label", "检索资料");
-    this.input = el(label, "input", "ml-query");
+    el(title, "p", "mld-muted", "在来源之间检索，在固定版本中核对。");
+    el(header, "span", "mld-preview-label", "开发版 · 演示资料");
+    const toolbar = el(this.root, "div", "mld-toolbar");
+    const form = el(toolbar, "form", "mld-search-form");
+    const label = el(form, "label", "mld-search-label", "检索资料");
+    this.input = el(label, "input", "mld-query");
     this.input.type = "search";
     this.input.placeholder = "输入中文短词、原句或代码";
     this.input.value = "引用";
@@ -72,23 +72,23 @@ class Workbench extends ItemView {
     this.submit.type = "submit";
     form.addEventListener("submit", event => { event.preventDefault(); void this.search(); });
     this.reconnect = button(toolbar, "重新连接", "refresh-cw", () => void this.connect());
-    const main = el(this.root, "div", "ml-columns");
-    this.sources = el(main, "nav", "ml-sources");
+    const main = el(this.root, "div", "mld-columns");
+    this.sources = el(main, "nav", "mld-sources");
     this.sources.setAttribute("aria-label", "合成资料来源");
-    this.results = el(main, "section", "ml-results");
+    this.results = el(main, "section", "mld-results");
     this.results.setAttribute("aria-label", "检索结果");
-    this.details = el(main, "section", "ml-detail");
+    this.details = el(main, "section", "mld-detail");
     this.details.setAttribute("aria-label", "固定版本详情");
     this.details.setAttribute("aria-busy", "false");
-    const footer = el(this.root, "footer", "ml-footer");
-    this.connection = el(footer, "span", "ml-connection", "正在连接本地资料库…");
-    el(footer, "span", "ml-muted", "只读查询 · 不扫描 Vault · 不向 Agent 外发");
-    this.live = el(this.root, "p", "ml-feedback");
+    const footer = el(this.root, "footer", "mld-footer");
+    this.connection = el(footer, "span", "mld-connection", "正在连接本地资料库…");
+    el(footer, "span", "mld-muted", "只读查询 · 不扫描 Vault · 不向 Agent 外发");
+    this.live = el(this.root, "p", "mld-feedback");
     this.live.setAttribute("role", "status");
     this.live.setAttribute("aria-live", "polite");
     this.resize = new ResizeObserver(([entry]) => {
-      this.root.classList.toggle("ml-narrow", entry.contentRect.width < 900);
-      this.root.classList.toggle("ml-compact", entry.contentRect.width < 600);
+      this.root.classList.toggle("mld-narrow", entry.contentRect.width < 900);
+      this.root.classList.toggle("mld-compact", entry.contentRect.width < 600);
     });
     this.resize.observe(this.root);
     this.drawSources();
@@ -107,7 +107,7 @@ class Workbench extends ItemView {
   say(text, error = false) {
     if (this.closed) return;
     this.live.textContent = text;
-    this.live.classList.toggle("ml-error", error);
+    this.live.classList.toggle("mld-error", error);
   }
 
   observe(value) {
@@ -130,17 +130,17 @@ class Workbench extends ItemView {
     this.emptyDetail();
     this.drawResults("正在连接本地资料库…");
     try {
-      this.reader = new this.plugin.Reader(this.plugin.config, this.app.vault.adapter.getBasePath());
+      this.reader = new this.plugin.Reader(this.plugin.config, this.app.vault.adapter.getBasePath(), this.app.vault.configDir);
       const status = await this.reader.read("status");
       if (this.closed) return;
       this.observe(status);
       this.connection.textContent = `本地资料库已连接 · ${status.source_count} 个可读来源`;
-      this.root.classList.remove("ml-offline");
+      this.root.classList.remove("mld-offline");
       this.submit.disabled = false;
       await this.search();
     } catch (error) {
       if (this.closed) return;
-      this.root.classList.add("ml-offline");
+      this.root.classList.add("mld-offline");
       this.connection.textContent = "本地资料库未连接";
       this.drawResults("暂时无法检索。检查预览文件，再点击“重新连接”。");
       this.say(message(error), true);
@@ -152,15 +152,15 @@ class Workbench extends ItemView {
 
   drawSources() {
     this.sources.replaceChildren();
-    el(this.sources, "h2", "ml-pane-title", "资料来源");
-    const all = button(this.sources, "全部资料", "library", () => this.filter(""), "ml-source");
+    el(this.sources, "h2", "mld-pane-title", "资料来源");
+    const all = button(this.sources, "全部资料", "library", () => this.filter(""), "mld-source");
     all.setAttribute("aria-pressed", String(!this.sourceId));
     for (const source of this.plugin.config?.sources || []) {
-      const b = button(this.sources, source.title, "file-text", () => this.filter(source.source_id), "ml-source");
+      const b = button(this.sources, source.title, "file-text", () => this.filter(source.source_id), "mld-source");
       b.setAttribute("aria-pressed", String(source.source_id === this.sourceId));
-      el(b, "small", "ml-source-note", source.agent_allowed ? "导入时允许 Agent" : "导入时仅本机");
+      el(b, "small", "mld-source-note", source.agent_allowed ? "导入时允许 Agent" : "导入时仅本机");
     }
-    el(this.sources, "p", "ml-source-help ml-muted", "清单来自本次合成导入回执；点击可筛选已返回命中。完整导入与授权管理仍待接入。");
+    el(this.sources, "p", "mld-source-help mld-muted", "清单来自本次合成导入回执；点击可筛选已返回命中。完整导入与授权管理仍待接入。");
   }
 
   filter(sourceId) {
@@ -211,22 +211,22 @@ class Workbench extends ItemView {
 
   drawResults(state) {
     this.results.replaceChildren();
-    const head = el(this.results, "div", "ml-results-head");
-    el(head, "h2", "ml-pane-title", "检索命中");
+    const head = el(this.results, "div", "mld-results-head");
+    el(head, "h2", "mld-pane-title", "检索命中");
     const hits = this.visibleHits();
-    if (!state) el(head, "span", "ml-muted", `${hits.length} 个片段${this.truncated ? " · 部分结果" : ""}`);
+    if (!state) el(head, "span", "mld-muted", `${hits.length} 个片段${this.truncated ? " · 部分结果" : ""}`);
     if (state || !hits.length) {
-      el(this.results, "p", "ml-empty", state || (this.sourceId ? "这个来源没有已返回命中。切回全部资料，或换一个更具体的词。" : "没有找到这个词。试试“引用”“版本”或“本地”。"));
+      el(this.results, "p", "mld-empty", state || (this.sourceId ? "这个来源没有已返回命中。切回全部资料，或换一个更具体的词。" : "没有找到这个词。试试“引用”“版本”或“本地”。"));
       return;
     }
     for (const hit of hits) {
-      const b = el(this.results, "button", "ml-hit");
+      const b = el(this.results, "button", "mld-hit");
       b.type = "button";
       b.dataset.chunk = hit.chunk_id;
       b.setAttribute("aria-pressed", String(this.activeHit?.chunk_id === hit.chunk_id));
-      el(b, "strong", "ml-hit-title", hit.title.replace(/\.(md|txt)$/i, ""));
-      el(b, "span", "ml-hit-location ml-muted", `第 ${hit.locator.line_start}–${hit.locator.line_end} 行 · 固定版本`);
-      const excerpt = el(b, "span", "ml-excerpt");
+      el(b, "strong", "mld-hit-title", hit.title.replace(/\.(md|txt)$/i, ""));
+      el(b, "span", "mld-hit-location mld-muted", `第 ${hit.locator.line_start}–${hit.locator.line_end} 行 · 固定版本`);
+      const excerpt = el(b, "span", "mld-excerpt");
       this.highlight(excerpt, hit.excerpt.replace(/^# /, ""));
       b.addEventListener("click", () => void this.openHit(hit, true));
     }
@@ -248,8 +248,8 @@ class Workbench extends ItemView {
     if (!this.details) return;
     this.details.replaceChildren();
     this.details.setAttribute("aria-busy", "false");
-    el(this.details, "h2", "ml-pane-title", "版本详情");
-    el(this.details, "p", "ml-empty", "选择一个命中，查看固定版本、正文定位和可复制引用。");
+    el(this.details, "h2", "mld-pane-title", "版本详情");
+    el(this.details, "p", "mld-empty", "选择一个命中，查看固定版本、正文定位和可复制引用。");
   }
 
   async openHit(hit, reveal = false) {
@@ -257,7 +257,7 @@ class Workbench extends ItemView {
     this.activeHit = null;
     this.details.replaceChildren();
     this.details.setAttribute("aria-busy", "true");
-    el(this.details, "p", "ml-empty", "正在读取这个固定版本…");
+    el(this.details, "p", "mld-empty", "正在读取这个固定版本…");
     try {
       const value = await this.reader.read("fetch", hit);
       if (generation !== this.detailGeneration || this.closed) return;
@@ -283,27 +283,27 @@ class Workbench extends ItemView {
 
   drawDetail(hit) {
     this.details.replaceChildren();
-    const head = el(this.details, "div", "ml-detail-head");
-    el(head, "h2", "ml-pane-title", "版本详情");
+    const head = el(this.details, "div", "mld-detail-head");
+    el(head, "h2", "mld-pane-title", "版本详情");
     this.copyButton = button(head, "复制引用", "copy", () => void this.copyCitation());
-    el(this.details, "h3", "ml-document-title", hit.title.replace(/\.(md|txt)$/i, ""));
-    const meta = el(this.details, "dl", "ml-metadata");
+    el(this.details, "h3", "mld-document-title", hit.title.replace(/\.(md|txt)$/i, ""));
+    const meta = el(this.details, "dl", "mld-metadata");
     const field = (name, value, mono = false) => {
       el(meta, "dt", "", name);
-      el(meta, "dd", mono ? "ml-mono" : "", value);
+      el(meta, "dd", mono ? "mld-mono" : "", value);
     };
     field("修订", hit.revision_id.slice(0, 8), true);
     field("采集时间", new Date(hit.captured_at).toLocaleString("zh-CN", { hour12: false }));
     field("定位", `第 ${hit.locator.line_start}–${hit.locator.line_end} 行 · 字符 [${hit.locator.start_char}, ${hit.locator.end_char})`);
-    el(this.details, "p", "ml-reading-note ml-muted", "以下为命中片段的规范化正文；定位按 Unicode 字符计数，引用始终绑定这个修订。");
-    const article = el(this.details, "pre", "ml-document", hit.excerpt);
+    el(this.details, "p", "mld-reading-note mld-muted", "以下为命中片段的规范化正文；定位按 Unicode 字符计数，引用始终绑定这个修订。");
+    const article = el(this.details, "pre", "mld-document", hit.excerpt);
     article.tabIndex = 0;
-    el(this.details, "h3", "ml-subheading", "引用与来源");
-    el(this.details, "code", "ml-citation", hit.citation);
-    el(this.details, "p", "ml-uri ml-muted", hit.source_uri);
-    const identity = el(this.details, "details", "ml-identity");
+    el(this.details, "h3", "mld-subheading", "引用与来源");
+    el(this.details, "code", "mld-citation", hit.citation);
+    el(this.details, "p", "mld-uri mld-muted", hit.source_uri);
+    const identity = el(this.details, "details", "mld-identity");
     el(identity, "summary", "", "查看完整版本身份");
-    el(identity, "pre", "ml-identity-data", JSON.stringify({ source_id: hit.source_id, revision_id: hit.revision_id,
+    el(identity, "pre", "mld-identity-data", JSON.stringify({ source_id: hit.source_id, revision_id: hit.revision_id,
       content_version_id: hit.content_version_id, artifact_id: hit.artifact_id, chunk_id: hit.chunk_id,
       artifact_sha256: hit.artifact_sha256, candidate_source_sha: this.plugin.config.sourceSha }, null, 2));
   }
@@ -337,10 +337,11 @@ module.exports = class MensLinkPreview extends Plugin {
   async onload() {
     // Obsidian 的 main.js 在宿主上下文求值，普通相对 require 不以插件目录为根。
     const readerPath = require("node:path").join(this.app.vault.adapter.getBasePath(), this.manifest.dir, "reader.js");
+    delete require.cache[require.resolve(readerPath)];
     this.Reader = require(readerPath).PreviewReader;
     this.config = await this.loadData();
     this.registerView(VIEW, leaf => new Workbench(leaf, this));
-    this.addRibbonIcon("library", "MensLink 资料工作台", () => void this.openWorkbench());
+    this.addRibbonIcon("library", "MensLink 开发版：打开资料工作台", () => void this.openWorkbench());
     this.addCommand({ id: "open-workbench", name: "打开资料工作台", callback: () => void this.openWorkbench() });
   }
 
@@ -349,5 +350,9 @@ module.exports = class MensLinkPreview extends Plugin {
     if (!leaf) { leaf = this.app.workspace.getLeaf("tab"); await leaf.setViewState({ type: VIEW, active: true }); }
     this.app.workspace.revealLeaf(leaf);
     if (!this.config) new Notice(MESSAGES.preview_not_configured);
+  }
+
+  onunload() {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) leaf.detach();
   }
 };

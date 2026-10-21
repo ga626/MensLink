@@ -188,6 +188,14 @@
     {
       "path": "DESIGN.md",
       "kind": "file"
+    },
+    {
+      "path": "scripts/install_dev.py",
+      "kind": "file"
+    },
+    {
+      "path": "docs/user/development-version.md",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

@@ -30,16 +30,23 @@ function argumentsFor(operation, input = {}) {
 }
 
 class PreviewReader {
-  constructor(config, vaultRoot) {
+  constructor(config, vaultRoot, configDir = ".obsidian") {
     if (!config?.synthetic || !UUID.test(config.libraryId || "") || !/^[0-9a-f]{40}$/.test(config.sourceSha || ""))
       throw new PreviewError("preview_not_configured");
-    const session = path.dirname(path.resolve(vaultRoot));
-    if (path.resolve(config.vaultRoot) !== path.resolve(vaultRoot) ||
-        path.resolve(config.dataRoot) !== path.join(session, "data") ||
-        path.resolve(vaultRoot) !== path.join(session, "vault"))
+    const dataRoot = path.resolve(config.dataRoot || "");
+    const candidateRoot = path.resolve(config.candidateRoot || "");
+    const installationRoot = path.dirname(dataRoot);
+    if (config.channel !== "dev" || config.pluginId !== "menslink-dev" || config.configDir !== configDir ||
+        path.resolve(config.vaultRoot) !== path.resolve(vaultRoot) ||
+        !/^[0-9a-f]{64}$/.test(config.candidateManifestSha256 || "") ||
+        candidateRoot !== path.join(installationRoot, "candidate") ||
+        dataRoot !== path.join(installationRoot, "data") ||
+        installationRoot.startsWith(path.resolve(vaultRoot) + path.sep))
       throw new PreviewError("unexpected_vault");
-    const manifest = JSON.parse(fs.readFileSync(path.join(config.candidateRoot, "candidate.json"), "utf8"));
-    if (manifest.source_sha !== config.sourceSha || manifest.kind !== "synthetic_development_preview")
+    const manifestPath = path.join(candidateRoot, "candidate.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    if (hash(manifestPath) !== config.candidateManifestSha256 || manifest.source_sha !== config.sourceSha ||
+        manifest.kind !== "synthetic_development_preview" || manifest.channel !== "dev" || manifest.plugin_id !== "menslink-dev")
       throw new PreviewError("candidate_mismatch");
     for (const [name, digest] of Object.entries(manifest.files)) {
       const file = path.resolve(config.candidateRoot, name);
@@ -47,7 +54,7 @@ class PreviewReader {
         throw new PreviewError("candidate_mismatch");
     }
     for (const name of ["main.js", "reader.js", "styles.css", "manifest.json"])
-      if (hash(path.join(vaultRoot, ".obsidian/plugins/menslink-preview", name)) !== manifest.files["plugin/" + name])
+      if (hash(path.join(vaultRoot, configDir, "plugins/menslink-dev", name)) !== manifest.files["plugin/" + name])
         throw new PreviewError("candidate_mismatch");
     this.config = config;
     this.executable = path.join(config.candidateRoot, "cli/menslink.exe");
