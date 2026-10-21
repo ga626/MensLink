@@ -337,8 +337,9 @@ module.exports = class MensLinkPreview extends Plugin {
   async onload() {
     // Obsidian 的 main.js 在宿主上下文求值，普通相对 require 不以插件目录为根。
     const readerPath = require("node:path").join(this.app.vault.adapter.getBasePath(), this.manifest.dir, "reader.js");
-    delete require.cache[require.resolve(readerPath)];
-    this.Reader = require(readerPath).PreviewReader;
+    const nodeRequire = require("node:module").createRequire(readerPath);
+    delete nodeRequire.cache[nodeRequire.resolve(readerPath)];
+    this.Reader = nodeRequire(readerPath).PreviewReader;
     this.config = await this.loadData();
     this.registerView(VIEW, leaf => new Workbench(leaf, this));
     this.addRibbonIcon("library", "MensLink 开发版：打开资料工作台", () => void this.openWorkbench());
