@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>MensLink · 前端交互原型</title>
+  <link rel="stylesheet" href="prototype.css">
+  <style>
+    html,body,#prototype { margin:0; width:100%; height:100%; }
+    @media(prefers-color-scheme:dark) { :root { --background-primary:#202024; --background-secondary:#19191d; --text-normal:#dedde3; --text-muted:#aaa7b3; --background-modifier-border:#37343e; --interactive-accent:#8a70cd; --text-on-accent:#fff; --background-modifier-hover:#302d37; --background-modifier-active-hover:#353042; --text-success:#8dc6a8; --text-warning:#dfb56d; --text-error:#f19ba1; } }
+  </style>
+</head>
+<body><div id="prototype"></div><script src="prototype.js"></script><script>MensLinkPrototype.mount(document.getElementById("prototype"));</script></body>
+</html>

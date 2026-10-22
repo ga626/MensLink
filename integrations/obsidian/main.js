@@ -2,6 +2,7 @@
 
 const { Plugin, ItemView, Notice, setIcon } = require("obsidian");
 const VIEW = "menslink-dev-workbench";
+const TECH_VIEW = "menslink-dev-technical-workbench";
 
 const MESSAGES = {
   invalid_argument: "请输入 1–500 个字符的字面查询。",
@@ -36,7 +37,7 @@ function button(parent, label, icon, handler, className = "") {
 }
 
 class Workbench extends ItemView {
-  getViewType() { return VIEW; }
+  getViewType() { return TECH_VIEW; }
   getDisplayText() { return "MensLink 开发版 · 资料工作台"; }
   getIcon() { return "library"; }
 
@@ -333,6 +334,21 @@ class Workbench extends ItemView {
   }
 }
 
+class PrototypeWorkbench extends ItemView {
+  constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
+  getViewType() { return VIEW; }
+  getDisplayText() { return "MensLink 开发版 · 完整功能原型"; }
+  getIcon() { return "library"; }
+  async onOpen() {
+    this.contentEl.style.padding = "0";
+    this.prototype = this.plugin.Prototype.mount(this.contentEl, {
+      state: this.plugin.prototypeState, setIcon, sourceSha: this.plugin.config?.sourceSha
+    });
+    this.plugin.prototypeState = this.prototype.state;
+  }
+  async onClose() { this.prototype?.dispose(); }
+}
+
 module.exports = class MensLinkPreview extends Plugin {
   async onload() {
     // Obsidian 的 main.js 在宿主上下文求值，普通相对 require 不以插件目录为根。
@@ -340,20 +356,30 @@ module.exports = class MensLinkPreview extends Plugin {
     const nodeRequire = require("node:module").createRequire(readerPath);
     delete nodeRequire.cache[nodeRequire.resolve(readerPath)];
     this.Reader = nodeRequire(readerPath).PreviewReader;
+    const prototypePath = require("node:path").join(require("node:path").dirname(readerPath), "prototype.js");
+    delete nodeRequire.cache[nodeRequire.resolve(prototypePath)];
+    this.Prototype = nodeRequire(prototypePath);
+    const style = document.createElement("style");
+    style.dataset.menslinkPrototype = "dev";
+    style.textContent = nodeRequire("node:fs").readFileSync(require("node:path").join(require("node:path").dirname(readerPath), "prototype.css"), "utf8");
+    document.head.append(style);
+    this.register(() => style.remove());
     this.config = await this.loadData();
-    this.registerView(VIEW, leaf => new Workbench(leaf, this));
+    this.registerView(VIEW, leaf => new PrototypeWorkbench(leaf, this));
+    this.registerView(TECH_VIEW, leaf => new Workbench(leaf, this));
     this.addRibbonIcon("library", "MensLink 开发版：打开资料工作台", () => void this.openWorkbench());
     this.addCommand({ id: "open-workbench", name: "打开资料工作台", callback: () => void this.openWorkbench() });
+    this.addCommand({ id: "open-technical-workbench", name: "打开旧版真实检索演示（三份资料）", callback: () => void this.openWorkbench(TECH_VIEW) });
   }
 
-  async openWorkbench() {
-    let leaf = this.app.workspace.getLeavesOfType(VIEW)[0];
-    if (!leaf) { leaf = this.app.workspace.getLeaf("tab"); await leaf.setViewState({ type: VIEW, active: true }); }
+  async openWorkbench(view = VIEW) {
+    let leaf = this.app.workspace.getLeavesOfType(view)[0];
+    if (!leaf) { leaf = this.app.workspace.getLeaf("tab"); await leaf.setViewState({ type: view, active: true }); }
     this.app.workspace.revealLeaf(leaf);
     if (!this.config) new Notice(MESSAGES.preview_not_configured);
   }
 
   onunload() {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) leaf.detach();
+    for (const view of [VIEW, TECH_VIEW]) for (const leaf of this.app.workspace.getLeavesOfType(view)) leaf.detach();
   }
 };

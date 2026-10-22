@@ -4,6 +4,8 @@
 
 **当前有维护者自用开发候选与本机安装工具，没有公开稳定版本。** 本机已搭建的范围与实际检查见 [当前状态](project_status/current.md)，执行顺序见 [验证与原型计划](docs/plans/validation-prototype-github.md)。Windows 10 22H2 x64 与 Windows 11 x64 是产品目标；支持情况只按真实回执填写。
 
+本轮先看 [完整功能前端原型](docs/user/frontend-prototype.md)：在 Obsidian 开发版体验添加资料、三栏检索、笔记、同步、任务、经验、规则和 Codex 接入流程，全部使用示例数据，后端能力与界面演示分开说明。
+
 ## 本阶段可以做什么
 
 - 对单个 MD/TXT 文件做元数据预览，再确认导入；当前只支持严格 UTF-8。

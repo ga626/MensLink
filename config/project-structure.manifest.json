@@ -196,6 +196,22 @@
     {
       "path": "docs/user/development-version.md",
       "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/prototype.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/prototype.css",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/prototype.html",
+      "kind": "file"
+    },
+    {
+      "path": "docs/user/frontend-prototype.md",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

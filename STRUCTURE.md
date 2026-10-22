@@ -24,3 +24,5 @@
 `scripts/package_preview.py` 从干净提交导出并冻结开发制品，`scripts/start_preview.py` 验摘要后创建独立 profile/Vault；`scripts/install_dev.py` 通过 Obsidian CLI 把同一开发候选装入指定实际 Vault，独立数据、备份及回执留本机。它们依赖开发机 Python 与项目 .NET runtime，不构成普通用户稳定安装方案。界面约定见 [DESIGN.md](DESIGN.md)。
 
 `scripts/check_repository.py` 审核受 Git 跟踪的公开文件；`scripts/check_project.py` 检查结构、链接、SDK 和依赖方向。`docs/adr/0003-lexical-boundaries.md` 记录跨块检索、中文输出预算及旧库增补合同。
+
+完整功能前端原型：`integrations/obsidian/prototype.js` / `prototype.css` 为共用界面；`prototype.html` 为无需前端依赖的浏览器入口。插件主命令加载原型，旧真实检索另设命令。范围见 `docs/user/frontend-prototype.md`。
