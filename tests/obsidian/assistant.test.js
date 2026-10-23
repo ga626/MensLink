@@ -17,7 +17,7 @@ function setup(t) {
     async createFolder(p){fs.mkdirSync(path.join(root,p));entries.set(p,new TFolder());},
     async create(p,content){fs.writeFileSync(path.join(root,p),content,{flag:"wx"});const f=new TFile(p);entries.set(p,f);return f;}
   };
-  const host=createHost({app:{vault,workspace:{getLeaf:()=>({openFile:async f=>opened.push(f.path)}),getLeavesOfType:()=>[]}},register:()=>{}},root,{TFile,TFolder});
+  const host=createHost({app:{vault,workspace:{getLeaf:()=>({openFile:async f=>opened.push(f.path)}),getLeavesOfType:()=>[],revealLeaf:async()=>{}}},register:()=>{}},root,{TFile,TFolder});
   return {host,root,entries,opened};
 }
 

@@ -45,6 +45,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     const leaf=app.workspace.getLeaf("tab");await leaf.openFile(file,{active:true});
     const explorer=app.workspace.getLeavesOfType("file-explorer")[0];
     if(explorer){await app.workspace.revealLeaf(explorer);explorer.view.revealInFolder?.(file);}
+    await app.workspace.revealLeaf(leaf);
     return file.path;
   }
   async function publish(plans) {
