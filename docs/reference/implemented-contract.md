@@ -52,3 +52,9 @@ verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；�
 ## Obsidian 开发预览
 
 `integrations/obsidian` 在独立合成 Vault 中提供三栏工作台，通过 framework-dependent CLI 执行人的 `status/search/fetch`。不改变 MCP 的 Agent 权限过滤；不接入管理写通道。来源清单来自启动器的合成导入回执，来源筛选只作用于当前已返回命中，详情为固定版本的单个片段。复制前重新 fetch，资料正文只写入 textContent。启动、制品摘要及验收边界见 [开发预览](../user/development-preview.md)。
+
+## 开发收集清单
+
+`collection --data-root <root> --request -` 从 stdin 接受 JSON：`operation` 为 `list/add/remove/complete`。`add.items` 含 name/path/kind（file/url/paste/sample）、可选 text/category/demo/is_folder/size；`remove.ids` 移出清单；`complete.updates` 含 id/expected_revision/note_paths。返回 `entries`，每项含 id/input/created_at/revision/state/note_paths；字段 snake_case。写操作在单个事务内完成，修订不符返回 collection_changed 并全部回滚。
+
+每次1–100项，最多1000条；每段文字250000字符、总计1000000字符。输入类型与路径验证；本地位置去重不区分大小写。清单不产生可检索来源和 Agent 权限。SQLite 加表可回退，旧数据不重建；完整管理配对与持久任务未接入。Vault 笔记创建与清单回写分开，回写失败保留成果并提示。

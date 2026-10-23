@@ -260,6 +260,34 @@
     {
       "path": "tests/obsidian/selection.test.js",
       "kind": "file"
+    },
+    {
+      "path": "PRODUCT.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0006-collection-workbench.md",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/collection.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/collection.css",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CollectionContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CollectionStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/collection.test.js",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

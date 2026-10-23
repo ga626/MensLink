@@ -53,7 +53,7 @@ class PreviewReader {
       if (!file.startsWith(path.resolve(config.candidateRoot) + path.sep) || hash(file) !== digest)
         throw new PreviewError("candidate_mismatch");
     }
-    for (const name of ["main.js", "reader.js", "styles.css", "manifest.json"])
+    for (const name of Object.keys(manifest.files).filter(x=>x.startsWith("plugin/")).map(x=>x.slice(7)))
       if (hash(path.join(vaultRoot, configDir, "plugins/menslink-dev", name)) !== manifest.files["plugin/" + name])
         throw new PreviewError("candidate_mismatch");
     this.config = config;

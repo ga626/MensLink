@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import uuid
 
@@ -23,7 +24,7 @@ def validate_candidate(candidate):
             or manifest.get("kind") != "synthetic_development_preview"):
         raise ValueError("Expected a MensLink dev candidate")
     files = manifest["files"]
-    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "cli/menslink.exe"}
+    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/collection.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
     if not required.issubset(files):
         raise ValueError("Incomplete candidate")
     actual = {p.relative_to(candidate).as_posix() for p in candidate.rglob("*") if p.is_file()}
@@ -134,8 +135,29 @@ def main():
     installed = False
     try:
         if was_enabled:
+            active = evaluate("JSON.stringify({busy:!!app.plugins.plugins['menslink-dev']?.prototypeState?.busy})")
+            if active["busy"]:
+                raise RuntimeError("Finish or cancel the active import before installing")
             obsidian("plugin:disable", "id=" + PLUGIN)
         if had_plugin:
+            previous = json.loads((target / "data.json").read_text(encoding="utf-8"))
+            old_data = Path(previous["dataRoot"]).resolve(strict=True)
+            if (previous.get("pluginId") != PLUGIN or Path(previous["vaultRoot"]).resolve() != vault
+                    or not old_data.is_relative_to((ROOT / "local/dev-installs").resolve())
+                    or old_data.name != "data" or old_data.is_symlink()):
+                raise ValueError("Unexpected previous development data location")
+            # SQLite backup API obtains a consistent snapshot; the old installation remains intact for rollback.
+            with sqlite3.connect((old_data / "catalog.sqlite").as_uri() + "?mode=ro", uri=True) as src:
+                with sqlite3.connect(data / "catalog.sqlite") as dest:
+                    src.backup(dest)
+            library = previous["libraryId"]
+            if cli("status").get("library_id") != library:
+                raise ValueError("Preserved library identity mismatch")
+            settings.update(libraryId=library, sources=previous.get("sources", []),
+                            collectionPrefs=previous.get("collectionPrefs", {}))
+            (stage / "data.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+            receipt["data_preservation"] = {"method": "sqlite_backup", "previous_data_root": str(old_data),
+                                            "library_id": library, "old_data_retained": True}
             shutil.move(str(target), str(work / "previous-plugin-original"))
             moved = True
         stage.rename(target)

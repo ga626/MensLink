@@ -19,3 +19,5 @@
 开发预览按 [启动说明](../user/development-preview.md) 冻结候选，再在独立合成 Vault 验证插件加载、真实检索→fetch→复制、空结果、错误、撤销与窄窗口。截图和剪贴板内容不提交；截图只证明静态呈现，复制后读取刚写入的合成引用才可称剪贴板检查通过。开发制品和回执只留 `local/obsidian-preview/`。
 
 完整插件仍需管理配对、用户编辑竞争与持久任务验收；PDF 要逐页定位；发布要同制品真实环境与远端摘要。设备暂缺可以记录待验，不能用 Windows Server CI 或模拟替代客户端兼容。
+
+收集清单改动：build 后执行 `node --test tests/obsidian/collection.test.js tests/obsidian/assistant.test.js tests/obsidian/selection.test.js`；验证跨进程保留、去重、修订/事务、权限分离和原件保留。冻结候选可通过 MENSLINK_SELECTION_CLI 指定同一 CLI。真实宿主另验中栏/侧栏、视图切换、生成与插件重开；截图不等于用户体验确认。
