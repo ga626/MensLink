@@ -3,7 +3,7 @@
   "name": "MensLink 开发版",
   "version": "0.1.0",
   "minAppVersion": "1.14.4",
-  "description": "三栏资料工作台：在合成测试库中检索、阅读固定版本并复制引用。",
+  "description": "资料整理助手：混选电脑资料、预览归类，在 Obsidian 中生成普通笔记。",
   "author": "MensLink contributors",
   "isDesktopOnly": true
 }

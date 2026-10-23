@@ -1,6 +1,6 @@
 "use strict";
 
-const { Plugin, ItemView, Notice, setIcon } = require("obsidian");
+const { Plugin, ItemView, Notice, setIcon, TFile, TFolder } = require("obsidian");
 const VIEW = "menslink-dev-workbench";
 const TECH_VIEW = "menslink-dev-technical-workbench";
 
@@ -337,12 +337,12 @@ class Workbench extends ItemView {
 class PrototypeWorkbench extends ItemView {
   constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
   getViewType() { return VIEW; }
-  getDisplayText() { return "MensLink 开发版 · 完整功能原型"; }
-  getIcon() { return "library"; }
+  getDisplayText() { return "MensLink 开发版 · 整理助手"; }
+  getIcon() { return "folder-input"; }
   async onOpen() {
     this.contentEl.style.padding = "0";
     this.prototype = this.plugin.Prototype.mount(this.contentEl, {
-      state: this.plugin.prototypeState, setIcon, sourceSha: this.plugin.config?.sourceSha
+      state: this.plugin.prototypeState, host: this.plugin.Host, sourceSha: this.plugin.config?.sourceSha
     });
     this.plugin.prototypeState = this.prototype.state;
   }
@@ -356,26 +356,34 @@ module.exports = class MensLinkPreview extends Plugin {
     const nodeRequire = require("node:module").createRequire(readerPath);
     delete nodeRequire.cache[nodeRequire.resolve(readerPath)];
     this.Reader = nodeRequire(readerPath).PreviewReader;
-    const prototypePath = require("node:path").join(require("node:path").dirname(readerPath), "prototype.js");
+    const pluginRoot = require("node:path").dirname(readerPath);
+    const prototypePath = require("node:path").join(pluginRoot, "assistant.js");
     delete nodeRequire.cache[nodeRequire.resolve(prototypePath)];
     this.Prototype = nodeRequire(prototypePath);
+    const hostPath = require("node:path").join(pluginRoot, "host.js");
+    delete nodeRequire.cache[nodeRequire.resolve(hostPath)];
+    this.Host = nodeRequire(hostPath).createHost(this, pluginRoot, { TFile, TFolder });
     const style = document.createElement("style");
     style.dataset.menslinkPrototype = "dev";
-    style.textContent = nodeRequire("node:fs").readFileSync(require("node:path").join(require("node:path").dirname(readerPath), "prototype.css"), "utf8");
+    style.textContent = nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot, "assistant.css"), "utf8");
     document.head.append(style);
     this.register(() => style.remove());
     this.config = await this.loadData();
     this.registerView(VIEW, leaf => new PrototypeWorkbench(leaf, this));
     this.registerView(TECH_VIEW, leaf => new Workbench(leaf, this));
-    this.addRibbonIcon("library", "MensLink 开发版：打开资料工作台", () => void this.openWorkbench());
-    this.addCommand({ id: "open-workbench", name: "打开资料工作台", callback: () => void this.openWorkbench() });
+    this.addRibbonIcon("folder-input", "MensLink 开发版：整理资料到 Obsidian", () => void this.openWorkbench());
+    this.addCommand({ id: "open-workbench", name: "整理资料到 Obsidian", callback: () => void this.openWorkbench() });
     this.addCommand({ id: "open-technical-workbench", name: "打开旧版真实检索演示（三份资料）", callback: () => void this.openWorkbench(TECH_VIEW) });
   }
 
   async openWorkbench(view = VIEW) {
     let leaf = this.app.workspace.getLeavesOfType(view)[0];
-    if (!leaf) { leaf = this.app.workspace.getLeaf("tab"); await leaf.setViewState({ type: view, active: true }); }
-    this.app.workspace.revealLeaf(leaf);
+    if (!leaf) {
+      leaf = view === VIEW ? this.app.workspace.getRightLeaf(false) : this.app.workspace.getLeaf("tab");
+      if (!leaf) throw new Error("无法打开整理助手，请从命令面板重试。");
+      await leaf.setViewState({ type: view, active: true });
+    }
+    await this.app.workspace.revealLeaf(leaf);
     if (!this.config) new Notice(MESSAGES.preview_not_configured);
   }
 

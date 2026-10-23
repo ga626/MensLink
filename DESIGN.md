@@ -1,23 +1,29 @@
 ---
-name: MensLink 资料工作台
-description: 沿用 Obsidian 原生主题的三栏资料核对界面
+name: MensLink 整理助手
+description: Obsidian 原生读写与右侧整理辅助
 typography:
   title:
     fontFamily: var(--font-interface)
-    fontSize: 24px
+    fontSize: 17px
     fontWeight: 650
     lineHeight: 1.25
   body:
     fontFamily: var(--font-text)
-    fontSize: 15px
+    fontSize: 13px
     lineHeight: 1.9
   document-title:
     fontFamily: var(--font-interface)
-    fontSize: 22px
+    fontSize: 15px
     fontWeight: 600
   identity:
     fontFamily: var(--font-monospace)
+    fontSize: 11px
+  section:
+    fontSize: 14px
+  caption:
     fontSize: 12px
+  badge:
+    fontSize: 10px
 rounded:
   small: 4px
 spacing:
@@ -26,7 +32,19 @@ spacing:
   large: 24px
 ---
 
-## Overview
+## 当前设计（2026-10-23，优先于下方历史）
+
+依据 ADR 0005 与用户最新反馈：左侧 Obsidian 文件树找资料，中间原生 Markdown 编辑器读写，右侧 MensLink 整理助手选择、预览并确认新建。此前九入口内置资料库和三栏阅读区退出默认入口。保留宿主主题和 Operate 模式。
+
+助手适应原生侧栏宽度，单列滚动；四个入口为整理进库、待确认、收藏同步、更多。主流程为选择资料 → 确认整理 → 在库中打开。逐项显示标题、归类、目标路径、覆盖与可展开的笔记内容，确认后显示实际文件链接并原生打开批次记录。
+
+颜色、字体和控件继承宿主变量；标题17px、正文13px、辅助11–12px，4px圆角、轻分隔线。按钮可换行，路径长词折行，错误与进度用 live region，加载禁用提交。无入场编排，短悬停反馈尊重减弱动效。浏览器预览只显示助手。
+
+Windows 混选窗口采用系统控件：磁盘、地址、多选列表与跨目录选择篮。电脑选取与 Vault 新建是真实操作；外部文件只登记位置。示例或粘贴文字可生成正文。PDF、AI、同步及管理后台未接入；来源卡不冒充固定引用。
+
+## 历史设计：三栏与九入口（已替代）
+
+### Overview
 
 用户选择三栏资料工作台。主任务是从来源筛选到检索命中，再核对固定版本与引用。使用 Obsidian 的界面语法；界面模式为 Operate，不另造网页品牌。
 

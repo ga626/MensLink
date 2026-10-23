@@ -212,6 +212,30 @@
     {
       "path": "docs/user/frontend-prototype.md",
       "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/assistant.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/assistant.css",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/host.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/picker.ps1",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0005-obsidian-native-assistant.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/assistant.test.js",
+      "kind": "file"
     }
   ],
   "inherited_documents": [
