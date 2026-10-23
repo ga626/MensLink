@@ -15,6 +15,17 @@ test("经验审批与权限保持独立，示例状态不跨实例或变成真�
   assert.equal(s.agentAllowed,false);assert.equal(s.model.cloud,false);assert.equal(s.model.key,false);
   assert.equal(studio.createState().pending.find(x=>x.id==="memory").state,"pending");
 });
+test("全部暂停抵达检查点后可继续，等待期间取消不会被重新暂停",async()=>{
+  const doc={createElement:tag=>({tag,children:[],events:{},ownerDocument:doc,append(n){this.children.push(n);},addEventListener(name,fn){this.events[name]=fn;}})};
+  const state=studio.createState();state.jobs[1].status="running";
+  function draw(){const body=doc.createElement("main");studio.renderTasks(body,state,{onChange(){},onError(message){throw Error(message);}});return body;}
+  function nodes(root){return [root,...root.children.flatMap(nodes)];}
+  const pause=nodes(draw()).find(n=>n.tag==="button"&&n.textContent==="全部暂停").events.click();
+  await Promise.resolve();assert.equal(state.jobs[0].status,"pausing");assert.equal(state.jobs[1].status,"pausing");
+  studio.taskAction(state,state.jobs[1].id,"cancel");await pause;
+  assert.equal(state.jobs[0].status,"paused");assert.equal(state.jobs[1].status,"cancelled");
+  await nodes(draw()).find(n=>n.tag==="button"&&n.textContent==="继续").events.click();assert.equal(state.jobs[0].status,"running");
+});
 test("报告保留结构与示例身份，摘要不冒充真实提取、正式经验或规则写入",()=>{
   for(const kind of ["report","experience","rules"]){const draft=studio.report(kind,"表格分析"),md=studio.reportMarkdown(draft);assert.equal(draft.sections.length,7);assert(md.includes("frontend_sample_report"));assert(md.includes("agent_allowed: false"));assert(md.includes("未调用模型"));}
   assert(studio.reportMarkdown(studio.report("report","表格分析")).includes("未执行公式计算"));

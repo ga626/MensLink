@@ -200,10 +200,11 @@
     function e(p,t,c,text){const n=doc.createElement(t);n.className=c||"";if(text!==undefined)n.textContent=text;p.append(n);return n;}
     function btn(p,label,fn){const b=e(p,"button","mla-button mls-task-button",label);b.type="button";b.addEventListener("click",()=>Promise.resolve().then(fn).catch(error=>options.onError?.(error.message)));}
     const status={running:"处理中",pausing:"等待暂停点",paused:"已暂停",queued:"排队中",failed:"需要处理",review:"待确认",completed:"已完成",cancelled:"已取消"};
-    const head=e(parent,"div","mls-task-head");e(head,"strong","","示例任务队列");const running=state.jobs.filter(x=>x.status==="running");if(running.length)btn(head,"全部暂停",()=>{for(const j of running)taskAction(state,j.id,"pause");options.onChange();});
+    async function applyAction(id,value){taskAction(state,id,value);options.onChange();if(value==="pause"){await new Promise(resolve=>setTimeout(resolve,180));if(taskAction(state,id,"checkpoint"))options.onChange();}}
+    const head=e(parent,"div","mls-task-head");e(head,"strong","","示例任务队列");const running=state.jobs.filter(x=>x.status==="running");if(running.length)btn(head,"全部暂停",()=>Promise.all(running.map(j=>applyAction(j.id,"pause"))));
     e(parent,"p","mla-muted","以下控制只切换示例状态，不调度真实任务。");
     for(const job of state.jobs){const row=e(parent,"section","mls-task-row");e(row,"strong","",job.name);e(row,"span","mls-task-status",status[job.status]);e(row,"p","",STAGES[job.stage]+" · "+job.coverage);const a=e(row,"div","mls-task-actions");
-      const action=(label,value)=>btn(a,label,async()=>{taskAction(state,job.id,value);options.onChange();if(value==="pause"){await new Promise(resolve=>setTimeout(resolve,180));if(taskAction(state,job.id,"checkpoint"))options.onChange();}});
+      const action=(label,value)=>btn(a,label,()=>applyAction(job.id,value));
       if(job.status==="running")action("暂停","pause");
       if(job.status==="paused")action("继续","resume");
       if(job.status==="queued")action("开始","start");
