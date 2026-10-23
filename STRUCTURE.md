@@ -28,3 +28,5 @@
 整理助手：`assistant.js` / `assistant.css` 提供选择与预览，`host.js` 对接 Vault 与原生视图，`picker.js` / `picker.ps1` 提供可取消的 Windows 文件 / 文件夹混选；`processing.js` 调用 CLI，`SelectionPreparation.cs` 集中处理限定范围发现、正文与生成前复核。`prototype.html` 仅预览助手，不能浏览磁盘或写入 Vault。旧 `prototype.js` / `prototype.css` 保留前版演示源，默认不加载。范围见 `docs/user/frontend-prototype.md`，取舍见 ADR 0005。
 
 收集仓库：`collection.js` / `collection.css` 是中栏管理视图，`CollectionContracts.cs` 定义清单合同，`CollectionStore.cs` 集中事务持久化。`collection` CLI 通过 stdin 管理清单，插件不直写数据库；列表与可检索来源分离。见 ADR 0006。
+
+`studio.js` / `studio.css` 承载完整前端示例：AI 报告、模型、同步、审核、任务、权限与数据管理；状态仅会话内，不读取或冒用后台配置。`tests/obsidian/studio.test.js` 检查原型状态边界与报告身份。

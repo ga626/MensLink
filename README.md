@@ -4,7 +4,7 @@
 
 **当前有维护者自用开发候选与本机安装工具，没有公开稳定版本。** 本机已搭建的范围与实际检查见 [当前状态](project_status/current.md)，执行顺序见 [验证与原型计划](docs/plans/validation-prototype-github.md)。Windows 10 22H2 x64 与 Windows 11 x64 是产品目标；支持情况只按真实回执填写。
 
-本轮先看 [整理助手原型](docs/user/frontend-prototype.md)：中栏收集仓库管理文件、链接和文字，支持列表/图标、多选、排序与分组；右侧预览标题与归类，确认后在当前库新建普通 Markdown；左侧文件树和中间编辑器继续使用 Obsidian 原生功能。电脑选取、限定文件夹展开、UTF-8 MD/TXT 正文预览与笔记生成已接通；PDF/网页解析、AI、同步暂未接入。
+本轮先看 [完整交互原型](docs/user/frontend-prototype.md)：中栏仓库＋右栏助手，覆盖 AI 整理、模型配置、经验/规则报告、审核、同步、任务及数据管理。新增能力用显式示例评审；现有电脑混选、清单持久化、MD/TXT 预览及确认后新建 Markdown 保持真实。当前不连接真实 AI、平台账号或 Codex。
 
 ## 本阶段可以做什么
 

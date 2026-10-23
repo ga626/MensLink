@@ -24,7 +24,7 @@ def validate_candidate(candidate):
             or manifest.get("kind") != "synthetic_development_preview"):
         raise ValueError("Expected a MensLink dev candidate")
     files = manifest["files"]
-    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/collection.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
+    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/collection.css", "plugin/studio.js", "plugin/studio.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
     if not required.issubset(files):
         raise ValueError("Incomplete candidate")
     actual = {p.relative_to(candidate).as_posix() for p in candidate.rglob("*") if p.is_file()}
@@ -135,7 +135,7 @@ def main():
     installed = False
     try:
         if was_enabled:
-            active = evaluate("JSON.stringify({busy:!!app.plugins.plugins['menslink-dev']?.prototypeState?.busy})")
+            active = evaluate("JSON.stringify({busy:!!app.plugins.plugins['menslink-dev']?.prototypeState?.busy||!!app.plugins.plugins['menslink-dev']?.studioState?.saving})")
             if active["busy"]:
                 raise RuntimeError("Finish or cancel the active import before installing")
             obsidian("plugin:disable", "id=" + PLUGIN)

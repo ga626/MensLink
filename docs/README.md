@@ -1,6 +1,6 @@
 # 文档入口
 
-当前界面取舍见 [Obsidian 原生整理助手](adr/0005-obsidian-native-assistant.md)。此前技术路线见 [原型管理、人改与任务](adr/0004-prototype-routes.md)：探针结果与待集成产品能力分开记录。
+当前界面范围见 [完整前端合同](plans/frontend-final-prototype.md)，管理视图取舍见 [收集仓库](adr/0006-collection-workbench.md)。此前技术路线见 [原型管理、人改与任务](adr/0004-prototype-routes.md)：探针结果与待集成产品能力分开记录。
 
 从 [当前状态](../project_status/current.md)、[产品范围](product.md) 和 [技术验证与原型计划](plans/validation-prototype-github.md) 开始。
 

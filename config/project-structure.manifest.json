@@ -288,6 +288,22 @@
     {
       "path": "tests/obsidian/collection.test.js",
       "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/studio.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/studio.css",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/studio.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/plans/frontend-final-prototype.md",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

@@ -1,10 +1,16 @@
 # MensLink 当前状态
 
-更新：2026-10-23。已完成S1工程骨架、本机文字闭环与若干路线探针，新增原生侧栏整理助手；没有正式产品。[当前执行计划](../docs/plans/validation-prototype-github.md) 与 [实现合同](../docs/reference/implemented-contract.md) 区分规划和真实能力。
+更新：2026-10-24。已完成S1工程骨架、本机文字闭环与若干路线探针，新增原生侧栏整理助手；没有正式产品。[当前执行计划](../docs/plans/validation-prototype-github.md) 与 [实现合同](../docs/reference/implemented-contract.md) 区分规划和真实能力。
 
 最新验收约定：自用 `menslink-dev` 安装到用户实际 Obsidian Vault，未来公开 `menslink` 可与其并存，配置与数据分离；合成库保留作自动测试。详见 [开发与渠道合同](../docs/development.md)。源码已补开发版身份、CSS/view 隔离、自定义配置目录绑定及带备份/失败回退的本机部署工具；是否安装、宿主加载和交互通过须以当次本机回执为准。稳定版尚未实现，未公开发版。
 
-## 收集仓库切片（本轮优先）
+## 完整前端交互原型（当前优先）
+
+本轮按用户明确要求先把最终功能形态补齐。五入口：收集资料、AI 整理、待确认、收藏同步、更多；更多从说明折叠项改为模型/预算、Codex、经验/规则报告、来源权限、范围过滤、检索、任务和数据维护的实际操作页面。中栏增加 AI 整理、待确认入口及示例队列控制。范围见 [前端合同](../docs/plans/frontend-final-prototype.md)，使用见 [操作说明](../docs/user/frontend-prototype.md)。
+
+新增能力都是显式原型：不调用模型、不登录账号、不赋予真实权限、不调度持久队列、不备份或遗忘真实数据。现有收集/文本导入保持真实；明确确认后可新建示例报告并用 Obsidian 原生编辑器阅读，经验批准不写正式记忆，规则建议不改 AGENTS。当前不推送、合并或公开发布；冻结开发候选的安装、页面交互和保存回执留本机，用户体验待确认。
+
+## 已有真实后端：收集仓库切片
 
 按用户最新确认实现中栏收集仓库：列表/图标、大小滑块与 Ctrl+滚轮、搜索、排序/分组、多选；右栏三类来源加入统一清单，预览后确认生成普通 Obsidian 笔记。Core/SQLite/CLI 新增本地持久清单，不加入检索 sources，也不扩展 Agent 权限。开发安装以 SQLite backup 保留旧库身份与数据，旧安装可回退。取舍见 [ADR 0006](../docs/adr/0006-collection-workbench.md)，使用见 [快速说明](../docs/user/frontend-prototype.md)。
 

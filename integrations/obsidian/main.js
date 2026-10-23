@@ -344,7 +344,10 @@ class PrototypeWorkbench extends ItemView {
     this.contentEl.style.padding = "0";
     this.prototype = this.plugin.Prototype.mount(this.contentEl, {
       state: this.plugin.prototypeState, host: this.plugin.Host, sourceSha: this.plugin.config?.sourceSha,
-      openCollection: filter => {if(filter)this.plugin.collectionPrefs.filter=filter;return this.plugin.openCollection();}
+      studio:this.plugin.Studio,studioState:this.plugin.studioState,
+      getSelection:()=>this.plugin.collectionEntries.filter(x=>this.plugin.collectionSelection.has(x.id)),
+      showTasks:()=>this.plugin.showTasks(),
+      openCollection: filter => {if(filter){this.plugin.collectionPrefs.filter=filter;this.plugin.notifyCollection();}return this.plugin.openCollection();}
     });
     this.plugin.prototypeState = this.prototype.state;
   }
@@ -371,6 +374,9 @@ module.exports = class MensLinkPreview extends Plugin {
     const prototypePath = require("node:path").join(pluginRoot, "assistant.js");
     delete nodeRequire.cache[nodeRequire.resolve(prototypePath)];
     this.Prototype = nodeRequire(prototypePath);
+    const studioPath=require("node:path").join(pluginRoot,"studio.js");
+    delete nodeRequire.cache[nodeRequire.resolve(studioPath)];
+    this.Studio=nodeRequire(studioPath);this.studioState=this.Studio.createState();
     const collectionPath = require("node:path").join(pluginRoot, "collection.js");
     delete nodeRequire.cache[nodeRequire.resolve(collectionPath)];
     this.Collection = nodeRequire(collectionPath);
@@ -387,6 +393,7 @@ module.exports = class MensLinkPreview extends Plugin {
     style.dataset.menslinkPrototype = "dev";
     style.textContent = nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot, "assistant.css"), "utf8");
     style.textContent += nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot, "collection.css"), "utf8");
+    style.textContent += nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot,"studio.css"),"utf8");
     document.head.append(style);
     this.register(() => style.remove());
     this.config = await this.loadData();
@@ -413,7 +420,7 @@ module.exports = class MensLinkPreview extends Plugin {
   saveCollectionPrefs(){clearTimeout(this.prefsTimer);this.prefsTimer=setTimeout(()=>{this.config.collectionPrefs={...this.collectionPrefs};void this.saveData(this.config).catch(()=>{this.collectionError="显示设置未保存，重新打开后可重试。";this.notifyCollection();});},200);}
   async removeCollected(ids){if(this.prototypeState.busy)throw Error("请等待当前整理操作完成。");this.setCollection(await this.Host.collection({operation:"remove",ids}));}
   async organizeCollected(entries){
-    if(this.prototypeState.busy||this.organizing)throw Error("请先完成或取消当前操作。");
+    if(this.prototypeState.busy||this.organizing||this.studioState.saving)throw Error("请先完成或取消当前操作。");
     if(!entries.length||entries.length>100)throw Error("每批请选择1–100项。");
     this.organizing=true;this.notifyCollection();
     try{const items=entries.map(e=>({...e.input,kind:e.input.kind==="file"||e.input.kind==="sample"?undefined:e.input.kind,isFolder:e.input.is_folder,collectionId:e.id,collectionRevision:e.revision,selected:true}));
@@ -422,6 +429,12 @@ module.exports = class MensLinkPreview extends Plugin {
     if(!view.prototype)await view.onOpen();view.prototype.render();await view.prototype.prepare();
     }finally{this.organizing=false;this.notifyCollection();}
   }
+  updateStudio(){const v=this.app.workspace.getLeavesOfType(VIEW)[0]?.view;if(v?.prototype)v.prototype.render();else this.notifyCollection();}
+  async openStudio(page="ai"){
+    if(this.prototypeState.busy||this.studioState.saving)throw Error("请等待当前操作完成。");
+    this.prototypeState.page=page;await this.openAssistant();const v=this.app.workspace.getLeavesOfType(VIEW)[0].view;if(!v.prototype)await v.onOpen();v.prototype.render();
+  }
+  async showTasks(){this.collectionPrefs.tasks=true;await this.openCollection();this.notifyCollection();}
   async openCollection(){
     let leaf=this.app.workspace.getLeavesOfType(COLLECTION_VIEW)[0];
     if(!leaf){leaf=this.app.workspace.getLeaf("tab");await leaf.setViewState({type:COLLECTION_VIEW,active:true});}
