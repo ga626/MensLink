@@ -236,6 +236,30 @@
     {
       "path": "tests/obsidian/assistant.test.js",
       "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/picker.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/processing.js",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/SelectionPreparation.cs",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/picker.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/picker-window.ps1",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/selection.test.js",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

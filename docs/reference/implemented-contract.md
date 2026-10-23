@@ -4,7 +4,7 @@
 
 ## CLI
 
-统一入口为 `scripts/dev.ps1 cli <command> ...`，所有命令显式指定 `--data-root`。
+统一入口为 `scripts/dev.ps1 cli <command> ...`，台账命令显式指定 `--data-root`；下面两个选择处理命令例外。
 
 | 命令 | 额外参数 | 当前行为 |
 |---|---|---|
@@ -20,6 +20,14 @@
 限制：单文件最多 8MiB；UTF-8 BOM 可读，UTF-16/错误 UTF-8 及空白正文拒绝。路径/祖先目录 reparse point 拒绝；读文件期间只共享读取，并核对 Windows 最终句柄落点。预览不隐含目录订阅。再导入不会解除撤销或扩大既有授权，变更授权的 UI/合同尚未实现。
 
 新片段按段落/换行优先，最多 1200 code points，重叠 499，以覆盖最多 500 code point 的跨块字面查询。旧库再次确认导入时只补缺少范围，不删除旧片段或改变已有引用；有新增片段才增加索引代际。旧来源不自动扫描升级；相同正文重复导入已补齐后保持幂等。见 [ADR 0003](../adr/0003-lexical-boundaries.md)。
+
+## 整理助手的最小处理通道
+
+`prepare-selection --request -` 从 stdin 接收 `{"paths":["本地绝对路径"]}`；`verify-selection --request -` 接收 `{"sources":[{"preview":{"root":"…","path":"…","size":1,"modified_ticks":"精确 ticks 字符串"},"raw_hash":"SHA-256"}]}`。无需 data-root，不建库、不索引、不联网；既有 CLI import 的数值 ticks 合同不变。
+
+prepare 返回 `entries/warnings/truncated`，每项含 `name/path/preview/text/coverage/error/raw_hash/text_hash`。成功项含真实正文、LF 规范化 hash 与原始 hash；不支持格式或读取失败项明确缺正文，链接/凭据/程序目录不纳入。上限为 100 个输入、100 份结果、1000 个遍历项、8 层、每份 512 KiB、共 4 MiB；隐藏子项跳过，达到限制显示部分结果。请求最多 128 Ki 字符；插件处理超时 30 秒并支持取消，选择窗口启动超时 12 秒、最长等待 5 分钟。
+
+verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；变化返回 changed_since_preview，整批尚不写入。全部复核后由插件 Vault API 新建 Markdown；没有跨文件写入事务，后续写失败会报告已保留的文件。仅更新插件后可用，不等于持久队列、正式管理配对或数据库版本导入。
 
 ## MCP 与内部读取
 

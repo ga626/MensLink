@@ -10,6 +10,7 @@
 | IPC/MCP | `scripts/dev.ps1 mcp-test` | 官方 SDK 客户端到 stdio 桥、管道、查询网关的真实调用；不是当前 Desktop 工具卡证据 |
 | 用户命令调用链 | `scripts/dev.ps1 demo` | 从实际 CLI 完成预览、提交、查询和固定版本取回；不是完整插件/安装体验 |
 | Obsidian 读取入口 | `node --test tests/obsidian/reader.test.js` 与 `node --check integrations/obsidian/main.js` | 管理操作拒绝、逐字参数、Unicode 上限和固定身份；不代替宿主加载与交互 |
+| 整理助手选择与正文 | build 后 `node --test tests/obsidian/assistant.test.js tests/obsidian/picker.test.js tests/obsidian/selection.test.js` | Windows 实际隐藏控制台启动下的窗口可见性、取消/重开、限定展开、UTF-8/错误/预算与原始 hash 复核；可用 MENSLINK_SELECTION_CLI 指定冻结候选 CLI；不替代安装宿主完整操作 |
 
 依赖首次准备或有意修改锁文件后需要 restore；日常构建 `--no-restore`，检查程序 `--no-build`。不在每个提交钩子重建全部产品。PR Actions 的 `repository` 检查公开文件与结构，`foundation` 在 Windows runner 上执行锁定 restore、build、核心与 MCP 检查；不代表 Win11 客户端或真实宿主验收。
 

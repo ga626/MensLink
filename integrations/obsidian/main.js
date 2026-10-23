@@ -361,6 +361,10 @@ module.exports = class MensLinkPreview extends Plugin {
     delete nodeRequire.cache[nodeRequire.resolve(prototypePath)];
     this.Prototype = nodeRequire(prototypePath);
     const hostPath = require("node:path").join(pluginRoot, "host.js");
+    for (const name of ["picker.js", "processing.js"]) {
+      const file = require("node:path").join(pluginRoot, name);
+      delete nodeRequire.cache[nodeRequire.resolve(file)];
+    }
     delete nodeRequire.cache[nodeRequire.resolve(hostPath)];
     this.Host = nodeRequire(hostPath).createHost(this, pluginRoot, { TFile, TFolder });
     const style = document.createElement("style");

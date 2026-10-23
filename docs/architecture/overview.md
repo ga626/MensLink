@@ -39,7 +39,7 @@ P1 将正文、索引和指针置于一个事务，减少样机一致性问题�
 
 ## Obsidian 原生呈现
 
-2026-10-23：默认界面为右侧整理助手，资料列表和阅读编辑由 Obsidian 原生视图承担。`assistant.js` 组织选择与预览；`host.js` 通过 Vault API 在独立演示目录新建 Markdown，再以原生 Markdown view 打开。Windows 选择助手只返回位置与类型，不读正文、不写台账；当前来源卡没有 Core 修订、固定引用或后台导入身份。
+2026-10-23：默认界面为右侧整理助手，资料列表和阅读编辑由 Obsidian 原生视图承担。`assistant.js` 组织选择与预览；`host.js` 通过 Vault API 在独立演示目录新建 Markdown，再以原生 Markdown view 打开。Windows 选择助手只返回位置与类型；`processing.js` 经 stdin 调用冻结 CLI 的 `prepare-selection/verify-selection`，Core 限定展开、读取 UTF-8 及复核 hash。插件只通过 Vault API 新建笔记，不写数据库；这些笔记没有 Core 台账修订或固定引用身份。
 
 版本、索引仍由正式 Core / SQLite / 管理通道负责，后续接入不得把前端来源卡当证据权威。人工编辑归用户所有，自动更新必须补齐人改保护。见 [ADR 0005](../adr/0005-obsidian-native-assistant.md)。
 

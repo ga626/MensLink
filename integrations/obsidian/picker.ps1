@@ -17,6 +17,14 @@ if ($ProbeRoot) {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public class MensLinkPickerWindow {
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+}
+'@
 $form = New-Object Windows.Forms.Form
 $form.Text = '选择文件和文件夹 · MensLink'
 $form.Width = 980; $form.Height = 720; $form.MinimumSize = New-Object Drawing.Size(760, 560)
@@ -65,9 +73,11 @@ function Navigate([string]$Location) {
         for ($cursor = $node; $null -ne $cursor; $cursor = $cursor.Parent) {
             if (($cursor.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Linked folders are not supported' }
         }
-        $list.BeginUpdate(); $list.Items.Clear(); $count = 0
-        foreach ($entry in Get-ChildItem -LiteralPath $resolved -ErrorAction Stop) {
-            if ($count -ge 2000) { break }
+        $list.BeginUpdate(); $list.Items.Clear(); $count = 0; $scanned = 0
+        foreach ($childPath in [IO.Directory]::EnumerateFileSystemEntries($resolved)) {
+            if (++$scanned -gt 2000) { break }
+            $entry = Get-Item -LiteralPath $childPath -Force -ErrorAction Stop
+            if (($entry.Attributes -band [IO.FileAttributes]::Hidden) -ne 0) { continue }
             $item = New-Object Windows.Forms.ListViewItem($entry.Name)
             [void]$item.SubItems.Add($(if ($entry.PSIsContainer) { '文件夹' } else { $entry.Extension + ' 文件' }))
             [void]$item.SubItems.Add($(if ($entry.PSIsContainer) { '' } else { '{0:N0} KB' -f ($entry.Length / 1KB) }))
@@ -84,6 +94,7 @@ function Add-Selected {
     foreach ($row in @($list.SelectedItems)) {
         try {
             $entry = Get-Entry $row.Tag
+            if ($script:selectedPaths.Count -ge 100) { $status.Text = '每批最多选择 100 项，请分批整理。'; break }
             if (-not $script:selectedPaths.Contains($entry.path)) { $script:selectedPaths.Add($entry.path); [void]$basket.Items.Add($entry.path) }
         } catch { $status.Text = '此项无法加入：' + $_.Exception.Message }
     }
@@ -97,7 +108,15 @@ $add.Add_Click({ Add-Selected })
 $remove.Add_Click({ $index = $basket.SelectedIndex; if ($index -ge 0) { $script:selectedPaths.RemoveAt($index); $basket.Items.RemoveAt($index) } })
 $ok.Add_Click({ Add-Selected; if ($script:selectedPaths.Count -gt 0) { $script:accepted = $true; $form.Close() } else { $status.Text = '请选择至少一个文件或文件夹。' } })
 $cancel.Add_Click({ $form.Close() }); $form.CancelButton = $cancel
-$form.Add_Shown({ if (-not (Test-Path -LiteralPath $InitialDirectory -PathType Container)) { $InitialDirectory = [Environment]::GetFolderPath('MyDocuments') }; Navigate $InitialDirectory; $form.Activate() })
+$form.Add_Shown({
+    # 显式显示 GUI；隐藏 PowerShell 控制台的启动标记也会隐藏其第一个窗口。
+    [void][MensLinkPickerWindow]::ShowWindow($form.Handle, 5)
+    [void][MensLinkPickerWindow]::SetForegroundWindow($form.Handle)
+    [Console]::Error.WriteLine('MENSLINK_PICKER_READY')
+    if (-not (Test-Path -LiteralPath $InitialDirectory -PathType Container)) { $InitialDirectory = [Environment]::GetFolderPath('MyDocuments') }
+    Navigate $InitialDirectory
+    $form.Activate()
+})
 [void]$form.ShowDialog()
 $result = @(); if ($script:accepted) { $result = @($script:selectedPaths | ForEach-Object { Get-Entry $_ }) }
 @{ items = $result } | ConvertTo-Json -Depth 4 -Compress

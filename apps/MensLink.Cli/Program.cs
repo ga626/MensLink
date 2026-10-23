@@ -7,7 +7,7 @@ try
 {
     if (args.Length == 0 || args[0] == "help")
     {
-        Console.WriteLine("MensLink development: init | preview | import | status | search | fetch | withdraw | serve. Every command requires --data-root; preview also needs --root and --file; import reads --manifest. No installation or automatic host configuration.");
+        Console.WriteLine("MensLink development: init | preview | import | status | search | fetch | withdraw | serve (--data-root required). prepare-selection | verify-selection use --request - and JSON stdin, without a database. No installation or automatic host configuration.");
         return 0;
     }
     string command = args[0];
@@ -24,6 +24,7 @@ try
     {
         "init" or "status" or "serve" => ["--data-root"],
         "preview" => ["--data-root", "--root", "--file"],
+        "prepare-selection" or "verify-selection" => ["--request"],
         "import" => ["--data-root", "--manifest", "--allow-agent"],
         "search" => ["--data-root", "--query", "--max-chars"],
         "fetch" => ["--data-root", "--source-id", "--revision-id", "--chunk-id", "--max-chars"],
@@ -31,6 +32,19 @@ try
         _ => throw new ContractException("invalid_argument")
     };
     if (options.Keys.Any(key => !allowed.Contains(key))) throw new ContractException("invalid_argument");
+    if (command is "prepare-selection" or "verify-selection")
+    {
+        // 请求只走 stdin，不在命令行或临时文件留下私人路径与正文。
+        if (Required("--request") != "-") throw new ContractException("invalid_argument");
+        var request = new char[128 * 1024 + 1];
+        int count = 0, read;
+        while (count < request.Length && (read = Console.In.Read(request, count, request.Length - count)) > 0) count += read;
+        if (count > 128 * 1024) throw new ContractException("invalid_argument");
+        string json = new(request, 0, count);
+        if (command == "prepare-selection") Console.WriteLine(Wire.Serialize(SelectionPreparation.Prepare(Wire.Parse<SelectionRequest>(json))));
+        else { SelectionPreparation.Verify(Wire.Parse<VerifySelection>(json)); Console.WriteLine("{\"verified\":true}"); }
+        return 0;
+    }
     var catalog = new Catalog(Required("--data-root"));
     switch (command)
     {

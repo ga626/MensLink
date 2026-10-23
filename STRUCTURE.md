@@ -25,4 +25,4 @@
 
 `scripts/check_repository.py` 审核受 Git 跟踪的公开文件；`scripts/check_project.py` 检查结构、链接、SDK 和依赖方向。`docs/adr/0003-lexical-boundaries.md` 记录跨块检索、中文输出预算及旧库增补合同。
 
-整理助手：`assistant.js` / `assistant.css` 提供选择与预览，`host.js` 对接 Vault 与原生视图，`picker.ps1` 提供 Windows 文件 / 文件夹混选。`prototype.html` 仅预览助手，不能浏览磁盘或写入 Vault。旧 `prototype.js` / `prototype.css` 保留前版演示源，默认不加载。范围见 `docs/user/frontend-prototype.md`，取舍见 ADR 0005。
+整理助手：`assistant.js` / `assistant.css` 提供选择与预览，`host.js` 对接 Vault 与原生视图，`picker.js` / `picker.ps1` 提供可取消的 Windows 文件 / 文件夹混选；`processing.js` 调用 CLI，`SelectionPreparation.cs` 集中处理限定范围发现、正文与生成前复核。`prototype.html` 仅预览助手，不能浏览磁盘或写入 Vault。旧 `prototype.js` / `prototype.css` 保留前版演示源，默认不加载。范围见 `docs/user/frontend-prototype.md`，取舍见 ADR 0005。
