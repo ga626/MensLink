@@ -17,7 +17,7 @@
   function markdown(p) {return ["---","menslink_channel: dev","menslink_kind: "+(p.demo?"demonstration":p.preview?"imported_text":"metadata_or_user_text"),"source_origin: "+JSON.stringify(p.path),...(p.raw_hash?["source_raw_sha256: "+p.raw_hash]:[]),"coverage: "+JSON.stringify(p.coverage),"agent_allowed: false","tags: [menslink-dev]","---","","# "+safeName(p.title),"","> 开发版 · "+(p.demo?"手工编写的示例内容":p.preview?"已读取原文件正文，确认生成前复核了文件变化":p.kind==="paste"?"用户主动粘贴的文字":"仅登记来源位置，尚无正文"),"","## 来源与整理","","原始位置见上方 source_origin 属性。原件保持原位。","","- 分类："+safeName(p.category),"- 覆盖："+p.coverage,"- Agent 使用：仅本地","","## 正文或摘录","",p.text || "尚无正文，不能据此总结原件内容。","","## 我的笔记","","在 Obsidian 中直接编辑这一节，写下你的理解。插件不会自动覆盖已有笔记。",""].join("\n");}
   function mount(container,options={}) {
     const doc=container.ownerDocument, state=options.state || createState(), host=options.host || {}; let disposed=false;
-    const studio=options.studio||scope.MensLinkStudio, studioState=options.studioState||(studio?studio.createState():null);
+    const studio=options.studio||scope.MensLinkStudio, studioState=options.studioState||(studio?studio.createState():null);let lastPage=null;
     const root=doc.createElement("div");root.className="mla";container.replaceChildren(root);
     const e=(p,t,c,text)=>{const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;};
     function say(text){state.feedback=text;if(!disposed)feedback.textContent=text;}
@@ -29,6 +29,7 @@
     const nav=e(root,"nav","mla-nav"), body=e(root,"main","mla-body"),feedback=e(root,"footer","mla-feedback",state.feedback);nav.setAttribute("aria-label","整理助手");feedback.setAttribute("role","status");feedback.setAttribute("aria-live","polite");
     function render(){
       if(disposed)return;host.changed?.();nav.replaceChildren();body.replaceChildren();
+      if(lastPage!==state.page){lastPage=state.page;state.feedback=state.page==="import"?"选择来源，加入收集仓库后再决定整理方式。":state.page==="ai"?"选定范围，查看草稿后再确认保存。":"选择当前页要进行的操作。";feedback.textContent=state.feedback;}
       const active=["import","ai","pending","sync","more"].includes(state.page)?state.page:"more";
       for(const[id,label]of[["import","收集资料"],["ai","AI 整理"],["pending","待确认"],["sync","收藏同步"],["more","更多"]]){const b=button(nav,label,()=>{state.page=id;render();},active===id?"is-active":"");b.disabled=state.busy||!!studioState?.saving;b.setAttribute("aria-current",active===id?"page":"false");}
       if(state.busy&&state.operation!=="publish"){notice(body,state.operation==="pick"?"请在选择窗口中操作":state.operation==="collect"?"正在保存收集清单":"正在读取本次选择",state.operation==="pick"?"可切换磁盘并多选。也可取消后直接拖入资料。":state.operation==="collect"?"保存后在中栏选择整理方式。":"正在读取所选范围，原件保持不动。");const cancel=button(body,"取消本次操作",()=>host.cancelOperation?.());cancel.disabled=false;}

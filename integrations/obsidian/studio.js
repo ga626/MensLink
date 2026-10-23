@@ -203,9 +203,8 @@
     const head=e(parent,"div","mls-task-head");e(head,"strong","","示例任务队列");const running=state.jobs.filter(x=>x.status==="running");if(running.length)btn(head,"全部暂停",()=>{for(const j of running)taskAction(state,j.id,"pause");options.onChange();});
     e(parent,"p","mla-muted","以下控制只切换示例状态，不调度真实任务。");
     for(const job of state.jobs){const row=e(parent,"section","mls-task-row");e(row,"strong","",job.name);e(row,"span","mls-task-status",status[job.status]);e(row,"p","",STAGES[job.stage]+" · "+job.coverage);const a=e(row,"div","mls-task-actions");
-      const action=(label,value)=>btn(a,label,()=>{taskAction(state,job.id,value);options.onChange();});
-      if(job.status==="running"){action("暂停","pause");action("推进示例阶段","advance");}
-      if(job.status==="pausing")action("演示到达暂停点","checkpoint");
+      const action=(label,value)=>btn(a,label,async()=>{taskAction(state,job.id,value);options.onChange();if(value==="pause"){await new Promise(resolve=>setTimeout(resolve,180));if(taskAction(state,job.id,"checkpoint"))options.onChange();}});
+      if(job.status==="running")action("暂停","pause");
       if(job.status==="paused")action("继续","resume");
       if(job.status==="queued")action("开始","start");
       if(job.status==="failed")action("重试","retry");
