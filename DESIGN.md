@@ -5,18 +5,17 @@ typography:
   title:
     fontFamily: var(--font-interface)
     fontSize: 17px
-    fontWeight: 650
-    lineHeight: 1.25
+    fontWeight: 600
+    lineHeight: 1.65
   body:
-    fontFamily: var(--font-text)
+    fontFamily: var(--font-interface)
     fontSize: 13px
-    lineHeight: 1.9
+    lineHeight: 1.65
   document-title:
     fontFamily: var(--font-interface)
     fontSize: 15px
-    fontWeight: 600
   identity:
-    fontFamily: var(--font-monospace)
+    fontFamily: var(--font-interface)
     fontSize: 11px
   section:
     fontSize: 14px
@@ -46,7 +45,7 @@ spacing:
 
 ## Typography
 
-继承宿主界面与正文字体。中栏标题22px、侧栏标题17px、小标题14–15px、名称和正文13px、辅助信息11–12px、渠道标识10px；空仓库标题18px。路径省略并提供完整提示；报告与差异保留换行并折长词。代码和版本身份才用等宽字。
+继承宿主界面与正文字体。中栏标题22px、侧栏标题17px、小标题14–15px、名称和正文13px、辅助信息11–12px、渠道标识10px；空仓库标题18px。助手基线行高1.65，普通段落1.8；报告与差异使用宿主正文字体，保留换行并折长词。仓库路径省略并提供完整提示，侧栏路径和版本身份继承界面字体并允许换行。
 
 ## Layout
 
