@@ -39,6 +39,13 @@ test("同标题再次整理不覆盖人工笔记；记录链接绑定实际后�
   assert.equal(opened.at(-1),second.record);
 });
 
+test("仓库保存保持中栏，用户点击后才原生打开成果",async t=>{
+  const {host,opened}=setup(t),p=ui.plan(ui.samples().slice(0,1))[0];
+  const result=await host.publish([{...p,target:ui.target(p),markdown:ui.markdown(p)}],{openRecord:false});
+  assert.equal(opened.length,0);await host.openNote(result.items[0].path);
+  assert.equal(opened.at(-1),result.items[0].path);
+});
+
 test("输出越界、目录链接和未生成笔记不能由助手写入或打开",async t=>{
   const {host,root}=setup(t);
   for(const target of ["private.md",ui.ROOT+"/../private.md",ui.ROOT+"/x.txt"])await assert.rejects(host.publish([{target,markdown:"x"}]));

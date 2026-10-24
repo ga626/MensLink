@@ -4,7 +4,7 @@
 
 **当前有维护者自用开发候选与本机安装工具，没有公开稳定版本。** 本机已搭建的范围与实际检查见 [当前状态](project_status/current.md)，执行顺序见 [验证与原型计划](docs/plans/validation-prototype-github.md)。Windows 10 22H2 x64 与 Windows 11 x64 是产品目标；支持情况只按真实回执填写。
 
-本轮先看 [完整交互原型](docs/user/frontend-prototype.md)：中栏仓库＋右栏助手，覆盖 AI 整理、模型配置、经验/规则报告、审核、同步、任务及数据管理。新增能力用显式示例评审；现有电脑混选、清单持久化、MD/TXT 预览及确认后新建 Markdown 保持真实。当前不连接真实 AI、平台账号或 Codex。
+本轮先看 [收集仓库原型](docs/user/frontend-prototype.md)：中栏只有待整理／已整理，预览和待确认也在中栏；右栏是收集资料／AI 助手，模型与 Codex 选项集中到原生设置。电脑混选、清单持久化、MD/TXT 预览及确认后新建 Markdown 真实可用；AI 分类、经验提炼、媒体和暂停队列为显式交互示例。
 
 ## 本阶段可以做什么
 

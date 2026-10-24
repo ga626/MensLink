@@ -304,6 +304,14 @@
     {
       "path": "docs/plans/frontend-final-prototype.md",
       "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/workflow.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/workflow.test.js",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

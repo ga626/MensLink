@@ -30,3 +30,5 @@
 收集仓库：`collection.js` / `collection.css` 是中栏管理视图，`CollectionContracts.cs` 定义清单合同，`CollectionStore.cs` 集中事务持久化。`collection` CLI 通过 stdin 管理清单，插件不直写数据库；列表与可检索来源分离。见 ADR 0006。
 
 `studio.js` / `studio.css` 承载完整前端示例：AI 报告、模型、同步、审核、任务、权限与数据管理；状态仅会话内，不读取或冒用后台配置。`tests/obsidian/studio.test.js` 检查原型状态边界与报告身份。
+
+收集流程补充：`integrations/obsidian/workflow.js` 只承载 AI／队列交互示例，`tests/obsidian/workflow.test.js` 验证暂停与取消边界；真实持久清单仍经 Core／SQLite／CLI。

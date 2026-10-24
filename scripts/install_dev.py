@@ -24,7 +24,7 @@ def validate_candidate(candidate):
             or manifest.get("kind") != "synthetic_development_preview"):
         raise ValueError("Expected a MensLink dev candidate")
     files = manifest["files"]
-    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/collection.css", "plugin/studio.js", "plugin/studio.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
+    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/workflow.js", "plugin/collection.css", "plugin/studio.js", "plugin/studio.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
     if not required.issubset(files):
         raise ValueError("Incomplete candidate")
     actual = {p.relative_to(candidate).as_posix() for p in candidate.rglob("*") if p.is_file()}
@@ -135,7 +135,7 @@ def main():
     installed = False
     try:
         if was_enabled:
-            active = evaluate("JSON.stringify({busy:!!app.plugins.plugins['menslink-dev']?.prototypeState?.busy||!!app.plugins.plugins['menslink-dev']?.studioState?.saving})")
+            active = evaluate("JSON.stringify({busy:!!app.plugins.plugins['menslink-dev']?.prototypeState?.busy||!!app.plugins.plugins['menslink-dev']?.organizing||!!app.plugins.plugins['menslink-dev']?.collectionReview||!!app.plugins.plugins['menslink-dev']?.flowState?.jobs?.some(j=>j.saving)||!!app.plugins.plugins['menslink-dev']?.studioState?.saving})")
             if active["busy"]:
                 raise RuntimeError("Finish or cancel the active import before installing")
             obsidian("plugin:disable", "id=" + PLUGIN)
@@ -154,7 +154,8 @@ def main():
             if cli("status").get("library_id") != library:
                 raise ValueError("Preserved library identity mismatch")
             settings.update(libraryId=library, sources=previous.get("sources", []),
-                            collectionPrefs=previous.get("collectionPrefs", {}))
+                            collectionPrefs=previous.get("collectionPrefs", {}),
+                            prototypePreferences=previous.get("prototypePreferences", {}))
             (stage / "data.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
             receipt["data_preservation"] = {"method": "sqlite_backup", "previous_data_root": str(old_data),
                                             "library_id": library, "old_data_retained": True}

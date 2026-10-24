@@ -1,6 +1,6 @@
 "use strict";
 
-const { Plugin, ItemView, Notice, setIcon, TFile, TFolder } = require("obsidian");
+const { Plugin, PluginSettingTab, ItemView, Notice, setIcon, TFile, TFolder } = require("obsidian");
 const VIEW = "menslink-dev-workbench";
 const TECH_VIEW = "menslink-dev-technical-workbench";
 const COLLECTION_VIEW = "menslink-dev-collection";
@@ -344,7 +344,7 @@ class PrototypeWorkbench extends ItemView {
     this.contentEl.style.padding = "0";
     this.prototype = this.plugin.Prototype.mount(this.contentEl, {
       state: this.plugin.prototypeState, host: this.plugin.Host, sourceSha: this.plugin.config?.sourceSha,
-      studio:this.plugin.Studio,studioState:this.plugin.studioState,
+      plugin:this.plugin,studio:this.plugin.Studio,studioState:this.plugin.studioState,
       getSelection:()=>this.plugin.collectionEntries.filter(x=>this.plugin.collectionSelection.has(x.id)),
       showTasks:()=>this.plugin.showTasks(),
       openCollection: filter => {if(filter){this.plugin.collectionPrefs.filter=filter;this.plugin.notifyCollection();}return this.plugin.openCollection();}
@@ -352,6 +352,10 @@ class PrototypeWorkbench extends ItemView {
     this.plugin.prototypeState = this.prototype.state;
   }
   async onClose() { this.prototype?.dispose(); }
+}
+
+class MensLinkSettings extends PluginSettingTab {
+  display(){this.plugin.Flow.renderSettings(this.containerEl,this.plugin);}
 }
 
 class CollectionView extends ItemView {
@@ -380,6 +384,10 @@ module.exports = class MensLinkPreview extends Plugin {
     const collectionPath = require("node:path").join(pluginRoot, "collection.js");
     delete nodeRequire.cache[nodeRequire.resolve(collectionPath)];
     this.Collection = nodeRequire(collectionPath);
+    const flowPath=require("node:path").join(pluginRoot,"workflow.js");
+    delete nodeRequire.cache[nodeRequire.resolve(flowPath)];
+    this.Flow=nodeRequire(flowPath);this.flowState=this.Flow.createState();this.flowSelection=new Set();
+    this.collectionReview=null;this.collectionStatus="";this.collectionFeedback="";
     this.collectionEntries=[];this.collectionListeners=new Set();this.collectionSelection=new Set();
     this.prototypeState=this.Prototype.createState();
     const hostPath = require("node:path").join(pluginRoot, "host.js");
@@ -396,15 +404,23 @@ module.exports = class MensLinkPreview extends Plugin {
     style.textContent += nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot,"studio.css"),"utf8");
     document.head.append(style);
     this.register(() => style.remove());
-    this.config = await this.loadData();
+    this.config = await this.loadData() || {};
     const p=this.config?.collectionPrefs||{};
-    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["all","pending","organized"].includes(p.filter)?p.filter:"all",sort:["time","name","type","state"].includes(p.sort)?p.sort:"time",group:["none","type","source","state"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160)),tasks:p.tasks!==false};
+    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:p.filter==="organized"?"organized":"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160)),tasks:p.tasks!==false};
+    this.addSettingTab(new MensLinkSettings(this.app,this));
+    this.registerInterval(window.setInterval(()=>{
+      // 编辑中不重绘，避免队列推进打断输入或待确认内容。
+      if(this.collectionReview||this.organizing||this.prototypeState.busy||this.flowState.jobs.some(j=>j.saving))return;
+      const focused=document.activeElement;if(focused?.matches("input,textarea,select")&&focused.closest(".mlc,.mla,.mlf-settings"))return;
+      if(this.Flow.tick(this.flowState))this.notifyCollection();
+    },1000));
     this.registerView(VIEW, leaf => new PrototypeWorkbench(leaf, this));
     this.registerView(TECH_VIEW, leaf => new Workbench(leaf, this));
     this.registerView(COLLECTION_VIEW, leaf => new CollectionView(leaf,this));
-    this.addRibbonIcon("folder-input", "MensLink 开发版：整理资料到 Obsidian", () => void this.openWorkbench());
+    this.addRibbonIcon("folder-input", "MensLink 开发版：打开收集仓库", () => void this.openCollection());
     this.addCommand({ id: "open-workbench", name: "整理资料到 Obsidian", callback: () => void this.openWorkbench() });
     this.addCommand({ id: "open-collection", name: "打开收集仓库", callback: () => void this.openCollection() });
+    this.addCommand({ id: "open-assistant", name: "打开整理助手", callback: () => void this.beginCollect() });
     this.addCommand({ id: "open-technical-workbench", name: "打开旧版真实检索演示（三份资料）", callback: () => void this.openWorkbench(TECH_VIEW) });
   }
 
@@ -420,19 +436,35 @@ module.exports = class MensLinkPreview extends Plugin {
   saveCollectionPrefs(){clearTimeout(this.prefsTimer);this.prefsTimer=setTimeout(()=>{this.config.collectionPrefs={...this.collectionPrefs};void this.saveData(this.config).catch(()=>{this.collectionError="显示设置未保存，重新打开后可重试。";this.notifyCollection();});},200);}
   async removeCollected(ids){if(this.prototypeState.busy)throw Error("请等待当前整理操作完成。");this.setCollection(await this.Host.collection({operation:"remove",ids}));}
   async organizeCollected(entries){
-    if(this.prototypeState.busy||this.organizing||this.studioState.saving)throw Error("请先完成或取消当前操作。");
+    if(this.prototypeState.busy||this.organizing||this.collectionReview)throw Error("请先完成或返回当前预览。");
     if(!entries.length||entries.length>100)throw Error("每批请选择1–100项。");
     this.organizing=true;this.notifyCollection();
     try{const items=entries.map(e=>({...e.input,kind:e.input.kind==="file"||e.input.kind==="sample"?undefined:e.input.kind,isFolder:e.input.is_folder,collectionId:e.id,collectionRevision:e.revision,selected:true}));
-    Object.assign(this.prototypeState,{page:"import",items,plans:[],step:0});
-    await this.openAssistant();const view=this.app.workspace.getLeavesOfType(VIEW)[0].view;
-    if(!view.prototype)await view.onOpen();view.prototype.render();await view.prototype.prepare();
-    }finally{this.organizing=false;this.notifyCollection();}
+    const result=await this.Host.prepareItems(items);
+    const plans=this.Prototype.plan(result.items).map(p=>({...p,category:p.category==="待整理"?"收集箱":p.category}));
+    if(!plans.length)throw Error("没有可整理的内容。"+(result.warnings?.join("；")||"所选目录可能为空。"));
+    this.collectionReview={plans,warnings:result.warnings||[],truncated:!!result.truncated,acceptMetadata:false,saving:false};
+    this.collectionPrefs.filter="pending";this.collectionStatus="";this.collectionFeedback="预览已准备好，请在中栏确认正文和保存位置。";
+    await this.openCollection();
+    }catch(error){this.collectionFeedback=error.message;throw error;}finally{this.organizing=false;this.notifyCollection();}
   }
-  updateStudio(){const v=this.app.workspace.getLeavesOfType(VIEW)[0]?.view;if(v?.prototype)v.prototype.render();else this.notifyCollection();}
+  async publishCollectionReview(){
+    const r=this.collectionReview;if(!r||r.saving)return;
+    if(r.plans.some(p=>!p.text)&&!r.acceptMetadata)throw Error("请确认接受无正文的来源位置卡。");
+    r.saving=true;this.notifyCollection();
+    try{const result=await this.Host.publish(r.plans.map(p=>({...p,target:this.Prototype.target(p),markdown:this.Prototype.markdown(p)})),{openRecord:false});
+      this.collectionReview=null;this.collectionSelection.clear();this.collectionPrefs.filter="organized";this.collectionStatus="";this.saveCollectionPrefs();
+      this.collectionFeedback=`已保存 ${result.items.length} 份笔记。点击“打开报告”阅读；原件保留原位。`+(result.warning||"");await this.refreshCollection();
+    }catch(error){this.collectionFeedback=error.message;throw error;}finally{r.saving=false;this.notifyCollection();}
+  }
+  openSettings(){this.app.setting.open();this.app.setting.openTabById(this.manifest.id);}
+  async showReviews(filter="review"){this.collectionPrefs.filter="pending";this.collectionStatus=filter;this.collectionSelection.clear();await this.openCollection();this.notifyCollection();}
+  updateStudio(){const v=this.app.workspace.getLeavesOfType(VIEW)[0]?.view;if(v?.prototype)v.prototype.render();this.notifyCollection();}
   async openStudio(page="ai"){
+    if(["pending","tasks"].includes(page))return this.showReviews(page==="pending"?"review":"");
     if(this.prototypeState.busy||this.studioState.saving)throw Error("请等待当前操作完成。");
-    this.prototypeState.page=page;await this.openAssistant();const v=this.app.workspace.getLeavesOfType(VIEW)[0].view;if(!v.prototype)await v.onOpen();v.prototype.render();
+    this.flowState.mode=page==="experience"?"experience":"category";
+    this.prototypeState.page="ai";await this.openAssistant();const v=this.app.workspace.getLeavesOfType(VIEW)[0].view;if(!v.prototype)await v.onOpen();v.prototype.render();
   }
   async showTasks(){this.collectionPrefs.tasks=true;await this.openCollection();this.notifyCollection();}
   async openCollection(){

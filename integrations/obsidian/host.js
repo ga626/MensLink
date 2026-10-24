@@ -51,7 +51,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     await app.workspace.revealLeaf(leaf);
     return file.path;
   }
-  async function publish(plans) {
+  async function publish(plans, options={}) {
     if(publishing)throw Error("上一批仍在生成，请稍候。");if(!Array.isArray(plans)||plans.length<1||plans.length>100)throw Error("每批请选择 1–100 项。");
     for(const p of plans){checked(p.target);if(typeof p.markdown!=="string"||p.markdown.length>1000000)throw Error("单份内容过大，请缩小范围。");}
     publishing=true;const items=[];plugin.lastOpenWarning="";
@@ -63,7 +63,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
       const links=items.map(x=>"- [["+x.path.slice(0,-3)+"]]");
       const content=["# 本次整理记录","","> MensLink 开发版：文字正文、示例或明确标识缺正文的来源卡。","","## 已生成的资料","",...links,"","## 接下来怎么用","","点击以上链接，用 Obsidian 原生编辑器阅读，也可从左侧 MensLink 演示/资料 找到笔记。","","直接编辑“我的笔记”，用 Obsidian 搜索和双向链接继续整理。停止插件后笔记仍然可读。","","## 边界","","只新建文件，不移动原件，不覆盖已有笔记，不开放给 Agent。MD/TXT 正文经 Core 读取，确认前复核原件；PDF/网页解析、AI 分类和同步后台尚未接入。",""].join("\n");
       const record=await createNote(ROOT+"/整理记录/"+batch+".md",content);
-      try { await openNote(record.path); } catch (err) { plugin.lastOpenWarning=err.message; }
+      if(options.openRecord!==false)try { await openNote(record.path); } catch (err) { plugin.lastOpenWarning=err.message; }
       const updates=new Map();for(const item of items)for(const ref of item.collectionRefs){if(!updates.has(ref.id))updates.set(ref.id,{id:ref.id,expected_revision:ref.revision,note_paths:[]});updates.get(ref.id).note_paths.push(item.path);}
       if(updates.size){try{await processing.collection({operation:"complete",updates:[...updates.values()]});await plugin.refreshCollection?.();}catch(err){plugin.lastOpenWarning="笔记已生成，仓库状态未更新："+err.message;}}
       plugin.lastPublished={items,record:record.path,warning:plugin.lastOpenWarning||""};return plugin.lastPublished;
@@ -77,7 +77,10 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     collection:request=>processing.collection(request),
     async collectItems(items){
       const inputs=items.map(x=>{const local=!x.demo&&!x.kind;if(local)describePath(x.path);return {name:x.name,path:x.path,kind:x.demo?"sample":x.kind||"file",text:x.text||null,category:x.category||"待整理",demo:!!x.demo,is_folder:!!x.isFolder,size:local&&!x.isFolder?fs.statSync(x.path).size:null};});
-      const result=await processing.collection({operation:"add",items:inputs});plugin.setCollection?.(result);await plugin.openCollection?.();return result;
+      const result=await processing.collection({operation:"add",items:inputs});
+      if(plugin.collectionPrefs)plugin.collectionPrefs.filter="pending";plugin.collectionStatus="";
+      plugin.collectionFeedback=`已收集 ${items.length} 项，选择后点击“预览并整理”；保存位置为 MensLink 演示/资料。`;
+      plugin.setCollection?.(result);await plugin.openCollection?.();return result;
     },
     async openCollectedNote(entry){for(const note of entry.note_paths||[]){checked(note);allowed.add(note);}if(!entry.note_paths?.length)throw Error("尚未生成整理笔记，请先选择整理。");return openNote(entry.note_paths[0]);},
     async openSource(entry){const x=entry.input;if(x.kind==="file"){const info=describePath(x.path);if(!info.isFolder&&!/\.(md|txt|pdf|png|jpe?g|gif|webp|mp3|wav|mp4|webm|csv|xlsx)$/i.test(info.path))throw Error("此类型不直接启动，请在资源管理器中打开。");const error=await require("electron").shell.openPath(info.path);if(error)throw Error("无法打开原件，请检查文件是否仍在原位置。");}else if(x.kind==="url"){const url=new URL(x.path);if(!["http:","https:"].includes(url.protocol))throw Error("链接不可用。");await require("electron").shell.openExternal(url.href);}else throw Error("粘贴文字和手工示例没有独立原件，可整理后查看笔记。");},
