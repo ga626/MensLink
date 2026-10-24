@@ -18,7 +18,7 @@ public static class CollectionRules
             || string.IsNullOrWhiteSpace(item.Path) || item.Path.Length > 32768
             || item.Category is null || item.Category.Length > 100 || item.Size < 0
             || item.Text?.Length > MaxTextChars) throw new ContractException("invalid_argument");
-        if (item.Kind is not ("file" or "url" or "paste" or "sample")) throw new ContractException("invalid_argument");
+        if (item.Demo || item.Kind is not ("file" or "url" or "paste")) throw new ContractException("invalid_argument");
         if (item.Kind == "file")
         {
             if (!System.IO.Path.IsPathFullyQualified(item.Path) || item.Path.StartsWith(@"\\") || item.Text is not null || item.Demo)
@@ -27,7 +27,6 @@ public static class CollectionRules
         }
         if (item.Kind == "url" && (!Uri.TryCreate(item.Path, UriKind.Absolute, out var uri)
             || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo))) throw new ContractException("invalid_argument");
-        if (item.Kind == "sample" && !item.Demo) throw new ContractException("invalid_argument");
         return item.Kind + ":" + item.Path;
     }
     public static bool ValidNote(string path) => path is not null && path.StartsWith("MensLink/", StringComparison.Ordinal)

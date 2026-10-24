@@ -12,7 +12,7 @@ test("收集仓库：跨进程保留、幂等、权限分离、事务回滚和�
   assert.equal(collection({operation:"list"}).entries.length,3);
   assert.equal(collection({operation:"add",items:[{name:"重复",path:file.toUpperCase()}]}).entries.length,3);
   assert.equal(call("status").source_count,0,"收集不自动发布到检索与Agent");
-  for(const item of [{name:"坏路径",path:"relative.md"},{name:"坏类型",path:"x",kind:"execute"},{name:"坏链接",path:"javascript:alert(1)",kind:"url"},{name:"凭据链接",path:"https://a:b@example.com",kind:"url"},null])assert.equal(collection({operation:"add",items:[item]}).error,"invalid_argument");
+  for(const item of [{name:"坏路径",path:"relative.md"},{name:"坏类型",path:"x",kind:"execute"},{name:"旧演示",path:"sample/1",kind:"sample",demo:true},{name:"伪装网页",path:"https://example.com",kind:"url",demo:true},{name:"坏链接",path:"javascript:alert(1)",kind:"url"},{name:"凭据链接",path:"https://a:b@example.com",kind:"url"},null])assert.equal(collection({operation:"add",items:[item]}).error,"invalid_argument");
   const a=snapshot.entries[0],b=snapshot.entries[1];
   assert.equal(collection({operation:"complete",updates:[{id:a.id,expected_revision:1,note_paths:["MensLink/资料/a.md"]},{id:b.id,expected_revision:9,note_paths:["MensLink/资料/b.md"]}]}).error,"collection_changed");
   assert(collection({operation:"list"}).entries.every(x=>x.revision===1),"整个批次回滚");

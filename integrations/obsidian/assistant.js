@@ -47,7 +47,7 @@
         drop.addEventListener("drop",async ev=>{ev.preventDefault();drop.classList.remove("is-dragging");if(state.busy)return;try{if(!host.droppedItems)throw Error("请在 Obsidian 中拖入电脑资料。");merge(await host.droppedItems([...ev.dataTransfer.files]));}catch(err){say(err.message);}});
       }else if(state.source==="网页链接"){input(body,"文章地址",state.url,v=>state.url=v);button(body,"加入整理清单",()=>{let u;try{u=new URL(state.url);}catch{say("请输入完整网页地址。");return;}if(!["http:","https:"].includes(u.protocol)){say("仅支持 http/https 地址。");return;}merge([{name:u.hostname+"的网页",path:u.href,kind:"url",category:"网页收藏"}]);});e(body,"p","mla-muted","当前只登记链接位置；网页正文提取尚未接通。");
       }else{input(body,"标题",state.title,v=>state.title=v);input(body,"粘贴文字",state.text,v=>state.text=v,true);button(body,"加入整理清单",()=>{if(!state.title.trim()||!state.text.trim()){say("请填写标题与文字。");return;}const text=state.text;state.text="";merge([{name:state.title,path:"用户粘贴/"+crypto.randomUUID(),kind:"paste",text,category:"文字摘录"}]);});}
-      if(options.plugin)button(body,"收集偏好设置",()=>options.plugin.openSettings(),"mla-link");
+      if(options.plugin)button(body,"查看保存与连接状态",()=>options.plugin.openSettings(),"mla-link");
       e(body,"h3","mla-section-title",`待加入仓库 · ${state.items.length} 项`);
       if(!state.items.length)e(body,"p","mla-muted","选中的资料列在这里，不必区分文件和文件夹入口。");
       for(const x of state.items){const l=e(body,"label","mla-selection"),c=e(l,"input","");c.type="checkbox";c.checked=x.selected;c.disabled=state.busy;c.addEventListener("change",()=>x.selected=c.checked);const t=e(l,"div","");e(t,"strong","",x.name);e(t,"small","",x.isFolder?"文件夹 · 下一步展开并预览":x.kind==="paste"?"用户粘贴文字":"已选位置 · 下一步读取支持的正文");e(t,"span","mla-path",x.path);}
@@ -69,16 +69,15 @@
       try{const result=await host.publish(state.plans.map(p=>({...p,target:target(p),markdown:markdown(p)})));state.results=result.items;state.record=result.record;state.step=2;render();say("已在 Obsidian 新建笔记，点文件即可原生打开。"+(result.warning||""));}catch(err){say(err.message||"生成未完成。");}finally{state.busy=false;state.operation="";if(!disposed)render();}
     }
     function resultPage(){e(body,"h3","","已整理进 Obsidian");e(body,"p","mla-muted","下面是新建的真实 Markdown 文件，在中间原生编辑器中阅读和编辑。");for(const x of state.results){button(body,x.title,()=>host.openNote(x.path),"mla-file-link");e(body,"p","mla-path",x.path);}if(state.record)button(body,"打开本次整理记录",()=>host.openNote(state.record),"mod-cta");e(body,"p","mla-muted","继续用 Obsidian 文件树、搜索、双向链接和编辑器。插件关闭后笔记仍然可读。");button(body,"继续整理下一批",()=>{state.items=[];state.plans=[];state.step=0;render();});}
-    render();return {state,prepare,render,dispose(){disposed=true;if(state.busy)host.cancelOperation?.();root.remove();}};
-  }
-  function renderAIStatus(){
+    function renderAIStatus(){
     e(body,"h3","","AI 助手");
     e(body,"p","mla-muted","AI 只在你连接模型并明确授权后参与分类、整理或经验提炼。收集、读取和保存仍由本地流程完成。");
-    notice(body,"当前未连接模型","当前不显示分类、经验或报告结果。连接并授权模型后，才会在这里出现真实的整理任务和确认结果。");
+    notice(body,"暂不可用","本版本尚未接入模型。分类整理和经验提炼将在接入后开放。");
     const actions=e(body,"div","mla-actions");
-    button(actions,"打开模型设置",()=>options.plugin?.openSettings(),"mod-cta");
+    button(actions,"查看连接状态",()=>options.plugin?.openSettings(),"mod-cta");
     button(actions,"回到收集仓库",()=>options.openCollection?.());
-    e(body,"p","mla-muted","当前可用的真实流程：选择资料 → 加入收集仓库 → 预览 → 确认保存为 Markdown。模型、媒体解析、同步和后台任务尚未接通。");
+    }
+    render();return {state,prepare,render,dispose(){disposed=true;if(state.busy)host.cancelOperation?.();root.remove();}};
   }
   const api={mount,createState,plan,markdown,target,safeName,ROOT};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else scope.MensLinkPrototype=api;

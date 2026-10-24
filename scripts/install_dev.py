@@ -1,4 +1,4 @@
-"""把冻结的 MensLink 开发候选装入已打开的指定 Vault；只导入公开演示样本。"""
+"""把冻结的 MensLink 开发候选装入已打开的指定 Vault；不自动导入资料。"""
 from pathlib import Path
 import argparse
 import datetime
@@ -24,7 +24,7 @@ def validate_candidate(candidate):
             or manifest.get("kind") != "synthetic_development_preview"):
         raise ValueError("Expected a MensLink dev candidate")
     files = manifest["files"]
-    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/workflow.js", "plugin/collection.css", "plugin/studio.js", "plugin/studio.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
+    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/workflow.js", "plugin/collection.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
     if not required.issubset(files):
         raise ValueError("Incomplete candidate")
     actual = {p.relative_to(candidate).as_posix() for p in candidate.rglob("*") if p.is_file()}
@@ -54,7 +54,7 @@ def main():
     work.mkdir(parents=True)
     receipt = {"schema": "menslink-dev-install/v1", "result": "preparing", "source_sha": manifest["source_sha"],
                "candidate_manifest_sha256": digest(candidate / "candidate.json"), "commands": [],
-               "limits": ["synthetic demonstration data only", "project runtime required", "no stable release or native Codex integration"]}
+               "limits": ["no automatic content import", "project runtime required", "no stable release or native Codex integration"]}
 
     def save():
         (work / "receipt.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -107,13 +107,7 @@ def main():
 
     library = cli("init")["library_id"]
     sources = []
-    for index, file in enumerate(sorted((frozen / "fixtures").iterdir())):
-        preview = cli("preview", "--root", frozen / "fixtures", "--file", file)
-        preview_file = work / f"import-preview-{index}.json"
-        preview_file.write_text(json.dumps(preview, ensure_ascii=False), encoding="utf-8")
-        imported = cli("import", "--manifest", preview_file)
-        sources.append({"source_id": imported["source_id"], "title": file.stem, "agent_allowed": False})
-    settings = {"synthetic": True, "channel": "dev", "pluginId": PLUGIN,
+    settings = {"synthetic": False, "channel": "dev", "pluginId": PLUGIN,
                 "sourceSha": manifest["source_sha"], "candidateManifestSha256": receipt["candidate_manifest_sha256"],
                 "vaultRoot": str(vault), "configDir": identity["configDir"], "candidateRoot": str(frozen),
                 "dataRoot": str(data), "runtimeRoot": str(runtime), "libraryId": library, "sources": sources}

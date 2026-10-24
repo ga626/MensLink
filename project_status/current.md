@@ -1,12 +1,12 @@
 # MensLink 当前状态
 
-更新：2026-10-24。已完成S1工程骨架、本机文字闭环与若干路线探针，新增原生侧栏整理助手；没有正式产品。[当前执行计划](../docs/plans/validation-prototype-github.md) 与 [实现合同](../docs/reference/implemented-contract.md) 区分规划和真实能力。
+更新：2026-10-25。已完成S1工程骨架、本机文字闭环与若干路线探针，新增原生侧栏整理助手；没有正式产品。[当前执行计划](../docs/plans/validation-prototype-github.md) 与 [实现合同](../docs/reference/implemented-contract.md) 区分规划和真实能力。
 
 最新验收约定：自用 `menslink-dev` 安装到用户实际 Obsidian Vault，未来公开 `menslink` 可与其并存，配置与数据分离；合成库保留作自动测试。详见 [开发与渠道合同](../docs/development.md)。源码已补开发版身份、CSS/view 隔离、自定义配置目录绑定及带备份/失败回退的本机部署工具；是否安装、宿主加载和交互通过须以当次本机回执为准。稳定版尚未实现，未公开发版。
 
 ## 收集仓库与 AI 助手原型（当前）
 
-2026-10-24，按已确认的收集流程重整方案实现。中栏只保留“待整理／已整理”，资料预览和缺正文确认都在中栏完成；不再跳到右栏确认。右栏只保留“收集资料／AI 助手”。模型、Codex、收藏来源、范围偏好和维护说明集中到 Obsidian 原生设置。见 [操作说明](../docs/user/frontend-prototype.md) 和 [本轮合同](../docs/plans/frontend-final-prototype.md)。
+2026-10-24，按已确认的收集流程重整方案实现。中栏只保留“待整理／已整理”，资料预览和缺正文确认都在中栏完成；不再跳到右栏确认。右栏只保留“收集资料／AI 助手”。模型、Codex、收藏来源、保存方式和维护说明集中到 Obsidian 原生设置。见 [操作说明](../docs/user/frontend-prototype.md) 和 [本轮合同](../docs/plans/frontend-final-prototype.md)。
 
 真实能力：电脑文件／文件夹混选、网页位置／粘贴文字登记；SQLite 持久清单；严格 UTF-8 MD/TXT 预览、原件变化复核和确认后新建普通 Markdown。保存后留在仓库，点击“打开笔记”才切原生笔记。原件不移动，旧笔记不覆盖；缺正文明确接受后只生成位置卡。保存固定在 `MensLink/资料/`，整理记录在 `MensLink/整理记录/`。
 
@@ -42,6 +42,6 @@ SQLite持久任务模型7项通过，含取消/发布竞争、真实子进程提
 
 V04–V06仍需落实管理配对、产品持久队列与Codex原生接入，不能写“所有路线已通过”。PDF/网页、语义质量、平台同步、稳定安装升级、Win11/干净环境与用户体验未验。开发版允许在指定实际 Vault 加载，但不自动导入私人笔记、不连接平台账号或改全局 Codex 配置。
 
-用户已选择“三栏资料工作台”：左侧合成资料来源、中间真实命中、右侧固定版本片段及引用，继承 Obsidian 主题。新增原生 CommonJS 插件，无 npm 运行依赖；通过只读 CLI 调用 status/search/fetch，不扫描 Vault、不直写数据库。合成导入由显式开发启动器完成；配对与持久任务没有伪装成界面功能。见 [预览说明](../docs/user/development-preview.md)。
+历史检索预览曾采用“三栏资料工作台”，仅用于合成资料与只读 search/fetch 验证，已退出当前产品入口。当前界面与收集流程以上方“收集仓库与 AI 助手原型”为准；旧证据见 [历史预览说明](../docs/user/development-preview.md)。
 
-开发候选必须从干净 Git 身份生成，宿主加载与交互结果绑定本机回执和确切源码 SHA；不能只凭源码存在声称通过。按用户要求补实际库开发安装，展示现有三栏范围并等待反馈，不扩大到 PDF 或平台同步。完整 V04–V06 仍按后续计划完成。[开发版操作说明](../docs/user/development-version.md)。
+开发候选必须从干净 Git 身份生成，宿主加载与交互结果绑定本机回执和确切源码 SHA；不能只凭源码存在声称通过。实际库开发安装不自动导入测试资料，用户体验待确认。完整 V04–V06 仍按后续计划完成。[开发版操作说明](../docs/user/development-version.md)。

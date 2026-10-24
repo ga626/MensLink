@@ -1,30 +1,43 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const f=require("../../integrations/obsidian/workflow");
-test("分类和经验的要求分别保留，切换后任务使用对应要求",()=>{
- const s=f.createState();s.goal="按我现有项目分";f.setMode(s,"experience");assert.match(s.goal,/结果依据/);
- s.goal="提炼这次复盘的失败教训";f.setMode(s,"category");assert.equal(s.goal,"按我现有项目分");
- f.setMode(s,"experience");assert.equal(f.add(s,"experience").goal,"提炼这次复盘的失败教训");
+const ui=require("../../integrations/obsidian/assistant");
+const {renderSettings}=require("../../integrations/obsidian/workflow");
+
+function surface(){
+ const doc={createElement:tag=>({tag,children:[],events:{},ownerDocument:doc,classList:{add(){}},append(n){this.children.push(n);},replaceChildren(...nodes){this.children=nodes;},setAttribute(k,v){this[k]=v;},addEventListener(k,f){this.events[k]=f;},remove(){}})};
+ return doc.createElement("section");
+}
+const nodes=root=>[root,...root.children.flatMap(nodes)];
+const button=(root,label)=>{const b=nodes(root).find(n=>n.tag==="button"&&n.textContent===label);assert(b,label);return b;};
+const text=root=>nodes(root).map(n=>n.textContent||"").join("\n");
+
+test("AI 入口可打开，未接通模型只显示状态，设置入口真实跳转",async()=>{
+ const root=surface();let settings=0;const state=ui.createState();
+ ui.mount(root,{state,host:{collectItems:async()=>{}},plugin:{openSettings(){settings++;}}});
+ await button(root,"AI 助手").events.click();
+ assert.match(text(root),/暂不可用/);assert.match(text(root),/尚未接入模型/);
+ assert.doesNotMatch(text(root),/生成.*草稿|示例|体验流程|全部暂停/);
+ await button(root,"查看连接状态").events.click();assert.equal(settings,1);
+ await button(root,"收集资料").events.click();assert.match(text(root),/浏览电脑资料/);
 });
-test("全局暂停经过检查点，恢复不唤醒手动暂停项",()=>{
- const s=f.createState();f.seed(s);f.pauseAll(s);
- assert.equal(s.jobs.find(x=>x.id.endsWith("audio")).status,"pausing");
- f.tick(s);assert.equal(s.jobs.find(x=>x.id.endsWith("audio")).status,"paused");
- const added=f.add(s,"category");assert.equal(added.status,"paused");
- f.resumeAll(s);assert.equal(added.status,"queued");
- assert.equal(s.jobs.find(x=>x.id.endsWith("audio")).status,"queued");
- assert.equal(s.jobs.find(x=>x.id.endsWith("video")).status,"paused");
+
+test("空仓库不注入预置资料，粘贴来源保留用户输入并交给真实收集接口",async()=>{
+ const root=surface(),state=ui.createState();let saved=[];
+ ui.mount(root,{state,host:{async collectItems(items){saved=items;}},plugin:{openSettings(){}}});
+ assert.equal(state.items.length,0);assert.doesNotMatch(text(root),/示例|体验流程/);
+ await button(root,"粘贴文字").events.click();
+ const fields=nodes(root).filter(n=>["input","textarea"].includes(n.tag));
+ fields[0].value="我的整理资料";fields[0].events.input();
+ fields[1].value="我明确粘贴的内容。";fields[1].events.input();
+ await button(root,"加入整理清单").events.click();
+ assert.equal(state.items.length,1);assert.equal(state.items[0].text,"我明确粘贴的内容。");
+ await button(root,"加入收集仓库").events.click();
+ assert.equal(saved.length,1);assert.equal(saved[0].name,"我的整理资料");assert.equal(state.items.length,0);
 });
-test("取消快照不影响后加入任务，重试创建关联的新任务",()=>{
- const s=f.createState(),a=f.add(s,"category"),ids=s.jobs.map(x=>x.id),b=f.add(s,"experience");
- for(const id of ids)f.action(s,id,"cancel");
- assert.equal(a.status,"cancelled");assert.equal(b.status,"queued");
- f.action(s,a.id,"retry");const retry=s.jobs.at(-1);
- assert.notEqual(retry.id,a.id);assert.equal(retry.previousJobId,a.id);assert.equal(a.status,"cancelled");
-});
-test("示例任务先待确认，批准后才出现在已整理",()=>{
- const s=f.createState(),j=f.add(s,"category");for(let i=0;i<12;i++)f.tick(s);
- assert.equal(j.status,"review");assert.equal(f.view(s,"organized").length,0);
- assert.equal(f.decide(s,j.id,true),true);assert.equal(f.view(s,"organized")[0],j);
- assert.equal(f.decide(s,j.id,false),false);
+
+test("未接入的设置不提供无效输入、保存或连接成功操作",()=>{
+ const root=surface();let writes=0;renderSettings(root,{config:{},saveData(){writes++;}});
+ assert.match(text(root),/尚未接入模型/);assert.ok(text(root).includes("MensLink/资料"));
+ assert.equal(nodes(root).filter(n=>["input","textarea","button"].includes(n.tag)).length,0);
+ assert.equal(writes,0);
 });

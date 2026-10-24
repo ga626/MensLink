@@ -55,6 +55,8 @@ verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；�
 
 ## 开发收集清单
 
-`collection --data-root <root> --request -` 从 stdin 接受 JSON：`operation` 为 `list/add/remove/complete`。`add.items` 含 name/path/kind（file/url/paste/sample）、可选 text/category/demo/is_folder/size；`remove.ids` 移出清单；`complete.updates` 含 id/expected_revision/note_paths。返回 `entries`，每项含 id/input/created_at/revision/state/note_paths；字段 snake_case。写操作在单个事务内完成，修订不符返回 collection_changed 并全部回滚。
+`collection --data-root <root> --request -` 从 stdin 接受 JSON：`operation` 为 `list/add/remove/complete`。`add.items` 含 name/path/kind（file/url/paste）、可选 text/category/is_folder/size；`remove.ids` 移出清单；`complete.updates` 含 id/expected_revision/note_paths。返回 `entries`，每项含 id/input/created_at/revision/state/note_paths；字段 snake_case。写操作在单个事务内完成，修订不符返回 collection_changed 并全部回滚。
 
 每次1–100项，最多1000条；每段文字250000字符、总计1000000字符。输入类型与路径验证；本地位置去重不区分大小写。清单不产生可检索来源和 Agent 权限。SQLite 加表可回退，旧数据不重建；完整管理配对与持久任务未接入。Vault 笔记创建与清单回写分开，回写失败保留成果并提示。
+
+收集接口不再接受 sample 或 demo=true。旧 Demo 字段仅为读取历史记录保留；普通列表不自动生成演示内容。笔记目标限制为 MensLink/ 下的 Markdown；旧开发演示目录不自动迁移或覆盖。

@@ -8,7 +8,7 @@
 | `adapters/MensLink.Sqlite/` | 样机台账、不可变修订、FTS5、权限和发布过滤 |
 | `apps/MensLink.Cli/` | 开发管理命令及只读管道服务；不承担完整插件界面 |
 | `integrations/codex/MensLink.Mcp/` | 官方 SDK stdio 桥；只提供三个读取工具 |
-| `integrations/obsidian/` | 原生侧栏整理助手、Windows 混选与 Vault 新建笔记；旧检索通过受限 CLI 读取合成库，不直写数据库 |
+| `integrations/obsidian/` | 原生侧栏整理助手、Windows 混选与 Vault 新建笔记；通过 CLI 访问核心，不直写数据库 |
 | `tests/` | 核心与协议检查程序；`fixtures/` 只放合成公开样本 |
 | `config/` | 工具链、结构及阶段任务清单；不含认证 |
 | `scripts/` | 本项目实际可运行的引导、构建、演示与结构检查入口 |
@@ -25,10 +25,8 @@
 
 `scripts/check_repository.py` 审核受 Git 跟踪的公开文件；`scripts/check_project.py` 检查结构、链接、SDK 和依赖方向。`docs/adr/0003-lexical-boundaries.md` 记录跨块检索、中文输出预算及旧库增补合同。
 
-整理助手：`assistant.js` / `assistant.css` 提供选择与预览，`host.js` 对接 Vault 与原生视图，`picker.js` / `picker.ps1` 提供可取消的 Windows 文件 / 文件夹混选；`processing.js` 调用 CLI，`SelectionPreparation.cs` 集中处理限定范围发现、正文与生成前复核。`prototype.html` 仅预览助手，不能浏览磁盘或写入 Vault。旧 `prototype.js` / `prototype.css` 保留前版演示源，默认不加载。范围见 `docs/user/frontend-prototype.md`，取舍见 ADR 0005。
+整理助手：`assistant.js` / `assistant.css` 提供选择与预览，`host.js` 对接 Vault 与原生视图，`picker.js` / `picker.ps1` 提供可取消的 Windows 文件 / 文件夹混选；`processing.js` 调用 CLI，`SelectionPreparation.cs` 集中处理限定范围发现、正文与生成前复核。范围见 `docs/user/frontend-prototype.md`，取舍见 ADR 0005。
 
 收集仓库：`collection.js` / `collection.css` 是中栏管理视图，`CollectionContracts.cs` 定义清单合同，`CollectionStore.cs` 集中事务持久化。`collection` CLI 通过 stdin 管理清单，插件不直写数据库；列表与可检索来源分离。见 ADR 0006。
 
-`studio.js` / `studio.css` 承载完整前端示例：AI 报告、模型、同步、审核、任务、权限与数据管理；状态仅会话内，不读取或冒用后台配置。`tests/obsidian/studio.test.js` 检查原型状态边界与报告身份。
-
-收集流程补充：`integrations/obsidian/workflow.js` 只承载 AI／队列交互示例，`tests/obsidian/workflow.test.js` 验证暂停与取消边界；真实持久清单仍经 Core／SQLite／CLI。
+设置与状态：`integrations/obsidian/workflow.js` 显示保存方式和真实连接状态；`tests/obsidian/workflow.test.js` 验证未接入能力不出现无效配置或模拟结果。旧演示模块已移除。
