@@ -21,13 +21,13 @@ function createProcessing(plugin) {
         child=null;
         if(cancelled){reject(Error("已取消资料处理；尚未生成笔记。"));return;}
         let value;try{value=JSON.parse(stdout);}catch{reject(Error(error?.killed?"处理超过 30 秒已停止，请缩小范围。":"本地资料处理未完成，请重试。"));return;}
-        if(value.error||error){reject(Error(messages[value.error]||"本次处理未完成："+(value.error||"本地程序退出")));return;}
+        if(value.error||error){const organizationErrors={model_not_connected:"尚未连接模型；当前只能处理已提供的场景资料。",scenario_not_matched:"所选内容不属于场景资料，或正文已修改。连接模型后才能为这些资料生成建议。"};reject(Error(messages[value.error]||organizationErrors[value.error]||"本次处理未完成："+(value.error||"本地程序退出")));return;}
         resolve(value);
       });
       child=running;running.stdin.on("error",()=>{});running.stdin.end(JSON.stringify(payload),"utf8");
     });
   }
   function enqueue(operation,payload){const next=tail.then(()=>run(operation,payload));tail=next.catch(()=>{});return next;}
-  return {prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),cancel(){cancelled=true;child?.kill();}};
+  return {prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),organization:payload=>enqueue("organization-proposal",payload),cancel(){cancelled=true;child?.kill();}};
 }
 module.exports={createProcessing};

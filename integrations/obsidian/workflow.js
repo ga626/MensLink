@@ -11,7 +11,7 @@ function renderSettings(container,plugin){
   let n=section("保存与收集");
   e(n,"p","","保存位置：MensLink/资料。原件保持原位，已有笔记不覆盖。");
   e(n,"p","mlf-muted","当前可读取 UTF-8 MD/TXT 和粘贴文字；其他格式与网页只登记位置。收集范围仅限你明确选择的项目。");
-  n=section("AI 模型");e(n,"p","mlf-muted","尚未接入模型，暂不提供连接配置。");
+  n=section("AI 模型");e(n,"p","mlf-muted",plugin.config?.organizationProvider==="scenario"?"尚未接入模型。当前开发版仅为内容匹配的场景资料提供预置响应，不发送网络请求，不处理其他资料。":"尚未接入模型，暂不提供连接配置。");
   n=section("Codex 只读接入");e(n,"p","","未接入。后续需单独授权 search / fetch / status。");
   n=section("收藏来源与同步");e(n,"p","","尚未接入平台账号或同步服务。");
   n=section("隐私与维护");e(n,"p","","仅读取你明确选择的资料，不自动扫描其他内容。原件保持原位。");

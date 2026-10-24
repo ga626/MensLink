@@ -9,7 +9,7 @@
   }
   function plan(items) {return items.filter(x => x.selected !== false).map(x => ({...x,title:safeName(x.name),category:x.category || "待整理",coverage:x.coverage || (x.kind === "paste" ? "用户粘贴的文字" : x.isFolder ? "目录登记 · 未展开子文件" : "仅登记 · 未读正文")}));}
   function target(p) {return `${ROOT}/资料/${safeName(p.category)}/${safeName(p.title)}.md`;}
-  function markdown(p) {return ["---","menslink_channel: dev","menslink_kind: "+(p.preview?"imported_text":"metadata_or_user_text"),"source_origin: "+JSON.stringify(p.path),...(p.raw_hash?["source_raw_sha256: "+p.raw_hash]:[]),"coverage: "+JSON.stringify(p.coverage),"agent_allowed: false","tags: [menslink-dev]","---","","# "+safeName(p.title),"","> 开发版 · "+(p.preview?"已读取原文件正文，确认生成前复核了文件变化":p.kind==="paste"?"用户主动粘贴的文字":"仅登记来源位置，尚无正文"),"","## 来源与整理","","原始位置见上方 source_origin 属性。原件保持原位。","","- 分类："+safeName(p.category),"- 覆盖："+p.coverage,"- Agent 使用：仅本地","","## 正文或摘录","",p.text || "尚无正文，不能据此总结原件内容。","","## 我的笔记","","在 Obsidian 中直接编辑这一节，写下你的理解。插件不会自动覆盖已有笔记。",""].join("\n");}
+  function markdown(p) {return ["---","menslink_channel: dev","menslink_kind: "+(p.preview?"imported_text":"metadata_or_user_text"),"source_origin: "+JSON.stringify(p.path),...(p.raw_hash?["source_raw_sha256: "+p.raw_hash]:[]),"coverage: "+JSON.stringify(p.coverage),"agent_allowed: false","tags: [menslink-dev]","---","","# "+safeName(p.title),"","> 开发版 · "+(p.preview?"已读取原文件正文，确认生成前复核了文件变化":p.kind==="paste"?"用户主动粘贴的文字":"仅登记来源位置，尚无正文"),"","## 来源与整理","","原始位置见上方 source_origin 属性。原件保持原位。","","- 初始归档目录："+safeName(p.category),"- 覆盖："+p.coverage,"- Agent 使用：仅本地","","## 正文或摘录","",p.text || "尚无正文，不能据此总结原件内容。","","## 我的笔记","","在 Obsidian 中直接编辑这一节，写下你的理解。插件不会自动覆盖已有笔记。",""].join("\n");}
   function mount(container,options={}) {
     const doc=container.ownerDocument, state=options.state || createState(), host=options.host || {}; let disposed=false;let lastPage=null;
     const root=doc.createElement("div");root.className="mla";container.replaceChildren(root);
@@ -24,7 +24,7 @@
     const nav=e(root,"nav","mla-nav"), body=e(root,"main","mla-body"),feedback=e(root,"footer","mla-feedback",state.feedback);nav.setAttribute("aria-label","整理助手");feedback.setAttribute("role","status");feedback.setAttribute("aria-live","polite");
     function render(){
       if(disposed)return;host.changed?.();nav.replaceChildren();body.replaceChildren();
-      if(lastPage!==state.page){lastPage=state.page;state.feedback=state.page==="import"?"选择来源，加入收集仓库后再确认保存。":"当前未连接模型，AI 功能暂不可用。";feedback.textContent=state.feedback;}
+      if(lastPage!==state.page){lastPage=state.page;state.feedback=state.page==="import"?"选择来源，加入收集仓库后再确认保存。":"建议在中栏预览，确认后才修改笔记。";feedback.textContent=state.feedback;}
       const active=state.page==="import"?"import":"ai";
       for(const[id,label]of[["import","收集资料"],["ai","AI 助手"]]){const b=button(nav,label,()=>{state.page=id;render();},active===id?"is-active":"");b.disabled=state.busy;b.setAttribute("aria-current",active===id?"page":"false");}
       if(state.busy&&state.operation!=="publish"){notice(body,state.operation==="pick"?"请在选择窗口中操作":state.operation==="collect"?"正在保存收集清单":"正在读取本次选择",state.operation==="pick"?"可切换磁盘并多选。也可取消后直接拖入资料。":state.operation==="collect"?"保存后在中栏选择整理方式。":"正在读取所选范围，原件保持不动。");const cancel=button(body,"取消本次操作",()=>host.cancelOperation?.());cancel.disabled=false;}
@@ -70,6 +70,7 @@
     }
     function resultPage(){e(body,"h3","","已整理进 Obsidian");e(body,"p","mla-muted","下面是新建的真实 Markdown 文件，在中间原生编辑器中阅读和编辑。");for(const x of state.results){button(body,x.title,()=>host.openNote(x.path),"mla-file-link");e(body,"p","mla-path",x.path);}if(state.record)button(body,"打开本次整理记录",()=>host.openNote(state.record),"mod-cta");e(body,"p","mla-muted","继续用 Obsidian 文件树、搜索、双向链接和编辑器。插件关闭后笔记仍然可读。");button(body,"继续整理下一批",()=>{state.items=[];state.plans=[];state.step=0;render();});}
     function renderAIStatus(){
+    if(options.plugin.Organization){options.plugin.Organization.renderAssistant(body,options.plugin);return;}
     e(body,"h3","","AI 助手");
     e(body,"p","mla-muted","AI 只在你连接模型并明确授权后参与分类、整理或经验提炼。收集、读取和保存仍由本地流程完成。");
     notice(body,"暂不可用","本版本尚未接入模型。分类整理和经验提炼将在接入后开放。");

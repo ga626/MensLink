@@ -288,6 +288,58 @@
     {
       "path": "tests/obsidian/workflow.test.js",
       "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/OrganizationContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "apps/MensLink.Cli/ScenarioOrganizationProvider.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/organization.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/organization-host.js",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/prepare_scenarios.py",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/organization.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/development/prototype-scenarios.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/ai-responses.json",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/会议纪要与改进记录.txt",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/资料归档项目复盘.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/阅读方法摘录.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/项目资料包/视频字幕.vtt",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/项目资料包/资料清单.csv",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

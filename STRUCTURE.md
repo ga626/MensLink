@@ -29,4 +29,6 @@
 
 收集仓库：`collection.js` / `collection.css` 是中栏管理视图，`CollectionContracts.cs` 定义清单合同，`CollectionStore.cs` 集中事务持久化。`collection` CLI 通过 stdin 管理清单，插件不直写数据库；列表与可检索来源分离。见 ADR 0006。
 
-设置与状态：`integrations/obsidian/workflow.js` 显示保存方式和真实连接状态；`tests/obsidian/workflow.test.js` 验证未接入能力不出现无效配置或模拟结果。旧演示模块已移除。
+设置与状态：`integrations/obsidian/workflow.js` 显示保存方式和真实连接状态；`tests/obsidian/workflow.test.js` 验证未接入能力不出现无效配置。
+
+场景原型：`OrganizationContracts.cs` 定义建议合同；CLI 的 `ScenarioOrganizationProvider.cs` 只重放匹配合成正文的响应。`organization.js` 与 `organization-host.js` 负责正常 AI 入口、中栏审阅、范围复核与 Vault 应用。`tests/fixtures/scenarios/` 保存合成资料和响应；`scripts/prepare_scenarios.py` 通过正常接口准备待整理／已整理状态，不向产品加入演示按钮。

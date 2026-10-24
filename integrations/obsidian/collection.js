@@ -6,7 +6,7 @@ function mount(container,plugin,setIcon){
  const root=doc.createElement("div");root.className="mlc";container.replaceChildren(root);
  function el(p,t,c,text){const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;}
  function button(p,label,icon,fn,disabled=false){const b=el(p,"button","mlc-button");b.type="button";b.disabled=disabled;if(icon){const i=el(b,"span","mlc-icon");i.setAttribute("aria-hidden","true");setIcon(i,icon);}el(b,"span","",label);b.addEventListener("click",()=>Promise.resolve().then(fn).catch(e=>{feedback=e.message;render();}));return b;}
- const busy=()=>plugin.organizing||plugin.collectionLoading||plugin.collectionReview?.saving||plugin.prototypeState.busy;
+ const busy=()=>plugin.organizing||plugin.collectionLoading||plugin.collectionReview?.saving||plugin.prototypeState.busy||plugin.aiBusy||plugin.organizationReview?.saving;
  const type=x=>x.input.is_folder?"文件夹":x.input.kind==="url"?"网页":x.input.kind==="paste"?"文字":(x.input.name.match(/\.([^.]+)$/)?.[1]||"资料").toUpperCase();
  const source=x=>({file:"电脑资料",url:"网页链接",paste:"粘贴文字"})[x.input.kind]||"资料";
  const icon=x=>x.input.is_folder?"folder":x.input.kind==="url"?"link":"file-text";
@@ -26,12 +26,13 @@ function mount(container,plugin,setIcon){
   const controls=el(root,"div","mlc-controls");choose(controls,"排序",[["time","最近收集"],["name","名称"],["type","类型"]],"sort");choose(controls,"分组",[["none","不分组"],["type","按类型"],["source","按来源"]],"group");const views=el(controls,"div","mlc-views");for(const[v,t,i]of[["list","列表","list"],["grid","图标","layout-grid"]]){const b=button(views,t,i,()=>{prefs.layout=v;save();render();});b.setAttribute("aria-pressed",String(prefs.layout===v));}if(prefs.layout==="grid"){const l=el(controls,"label","mlc-control");el(l,"span","","大小");const s=el(l,"input");s.type="range";s.min=120;s.max=240;s.value=prefs.size;s.setAttribute("aria-label","图标大小，也可 Ctrl 加滚轮");s.addEventListener("input",()=>size(+s.value));}
   const selection=el(root,"div","mlc-selection"),label=el(selection,"label","mlc-check"),check=el(label,"input");check.type="checkbox";check.disabled=busy()||!visible.length;check.checked=visible.length>0&&visible.every(x=>selected.has(x.id));check.indeterminate=!check.checked&&visible.some(x=>selected.has(x.id));check.setAttribute("aria-label","全选当前显示的资料，最多100项");el(label,"span","",`资料已选 ${selected.size} 项`);check.addEventListener("change",()=>{selected.clear();if(check.checked)visible.slice(0,100).forEach(x=>selected.add(x.id));plugin.updateStudio();render();});
   if(prefs.filter==="pending")button(selection,plugin.organizing?"正在准备预览…":"预览并整理","folder-input",()=>plugin.organizeCollected(all.filter(x=>selected.has(x.id))),!selected.size||busy()).classList.add("mod-cta");
-  else if(selected.size)el(selection,"span","mlc-muted","已保存的笔记可直接在 Obsidian 中阅读和编辑。");
+  else if(selected.size)button(selection,"AI 助手","sparkles",()=>plugin.openStudio(),busy());
   button(selection,"移出清单","list-minus",()=>{removeIds=[...selected];render();},!selected.size||busy());
   if(selected.size)button(selection,"取消选择",null,()=>{clearSelection();render();});
   if(removeIds){const c=el(root,"div","mlc-confirm");el(c,"span","",`移出 ${removeIds.length} 项？原件和笔记保留。`);button(c,"确认移出",null,async()=>{await plugin.removeCollected(removeIds);clearSelection();feedback="已移出清单，原件与笔记保留。";render();},busy());button(c,"保留",null,()=>{removeIds=null;render();});}
   const content=el(root,"main","mlc-content");content.setAttribute("aria-busy",String(!!plugin.organizing||!!plugin.collectionLoading));
   if(plugin.collectionReview)review(content,plugin.collectionReview);
+  if(plugin.organizationReview)plugin.Organization.renderReview(content,plugin);
   if(plugin.organizing){const n=el(content,"div","mlc-confirm");el(n,"span","","正在读取所选范围并准备预览…");button(n,"取消读取","square",()=>plugin.Host.cancelOperation());}
   if(plugin.collectionError){const n=el(content,"div","mlc-empty");el(n,"p","",plugin.collectionError);button(n,"重新读取",null,()=>plugin.refreshCollection());}
   const groups=new Map();for(const x of visible){const group=prefs.group==="type"?type(x):prefs.group==="source"?source(x):"";if(!groups.has(group))groups.set(group,[]);groups.get(group).push(x);}for(const[group,items]of groups){if(group)el(content,"h2","mlc-group",group+" · "+items.length);const list=el(content,"div","mlc-items is-"+prefs.layout);for(const x of items)row(list,x);}

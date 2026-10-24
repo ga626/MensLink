@@ -24,6 +24,8 @@ def validate_candidate(candidate):
             or manifest.get("kind") != "synthetic_development_preview"):
         raise ValueError("Expected a MensLink dev candidate")
     files = manifest["files"]
+    if not {"plugin/organization.js", "plugin/organization-host.js"}.issubset(files):
+        raise ValueError("Organization interface missing from candidate")
     required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/workflow.js", "plugin/collection.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
     if not required.issubset(files):
         raise ValueError("Incomplete candidate")
@@ -45,6 +47,7 @@ def main():
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--obsidian-cli", type=Path, required=True)
     parser.add_argument("--vault", required=True, help="已打开的目标库名称")
+    parser.add_argument("--scenario-provider", action="store_true", help="启用仅匹配合成资料的场景响应适配器，不导入资料")
     args = parser.parse_args()
     candidate = args.candidate.resolve(strict=True)
     manifest = validate_candidate(candidate)
@@ -110,7 +113,8 @@ def main():
     settings = {"synthetic": False, "channel": "dev", "pluginId": PLUGIN,
                 "sourceSha": manifest["source_sha"], "candidateManifestSha256": receipt["candidate_manifest_sha256"],
                 "vaultRoot": str(vault), "configDir": identity["configDir"], "candidateRoot": str(frozen),
-                "dataRoot": str(data), "runtimeRoot": str(runtime), "libraryId": library, "sources": sources}
+                "dataRoot": str(data), "runtimeRoot": str(runtime), "libraryId": library, "sources": sources,
+                "organizationProvider": "scenario" if args.scenario_provider else "none"}
     stage = plugins / (PLUGIN + ".stage-" + uuid.uuid4().hex[:6])
     # 暂存不含 manifest，避免宿主提前发现第二个同 ID 插件。
     stage.mkdir()
@@ -129,7 +133,7 @@ def main():
     installed = False
     try:
         if was_enabled:
-            active = evaluate("JSON.stringify({busy:!!app.plugins.plugins['menslink-dev']?.prototypeState?.busy||!!app.plugins.plugins['menslink-dev']?.organizing||!!app.plugins.plugins['menslink-dev']?.collectionReview||!!app.plugins.plugins['menslink-dev']?.flowState?.jobs?.some(j=>j.saving)||!!app.plugins.plugins['menslink-dev']?.studioState?.saving})")
+            active = evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];return JSON.stringify({busy:!!p?.prototypeState?.busy||!!p?.organizing||!!p?.collectionReview||!!p?.organizationReview||!!p?.aiBusy})})()")
             if active["busy"]:
                 raise RuntimeError("Finish or cancel the active import before installing")
             obsidian("plugin:disable", "id=" + PLUGIN)
@@ -150,6 +154,8 @@ def main():
             settings.update(libraryId=library, sources=previous.get("sources", []),
                             collectionPrefs=previous.get("collectionPrefs", {}),
                             prototypePreferences=previous.get("prototypePreferences", {}))
+            if not args.scenario_provider:
+                settings["organizationProvider"] = previous.get("organizationProvider", "none")
             (stage / "data.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
             receipt["data_preservation"] = {"method": "sqlite_backup", "previous_data_root": str(old_data),
                                             "library_id": library, "old_data_retained": True}

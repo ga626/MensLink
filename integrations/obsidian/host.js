@@ -77,6 +77,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     finally{publishing=false;}
   }
   return {
+    ...require("./organization-host").createOrganizationHost(plugin,{TFile,checked,createNote,ensureFolder,processing}),
     openNote,publish,
     changed:()=>plugin.notifyCollection?.(),
     collection:request=>processing.collection(request),

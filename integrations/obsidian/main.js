@@ -51,11 +51,13 @@ module.exports = class MensLinkPreview extends Plugin {
     const flowPath=require("node:path").join(pluginRoot,"workflow.js");
     delete nodeRequire.cache[nodeRequire.resolve(flowPath)];
     this.Flow=nodeRequire(flowPath);
+    const organizationPath=require("node:path").join(pluginRoot,"organization.js");delete nodeRequire.cache[nodeRequire.resolve(organizationPath)];this.Organization=nodeRequire(organizationPath);
+    this.organizationAction="classify";this.organizationReview=null;this.aiBusy=false;this.organizationError="";
     this.collectionReview=null;this.collectionFeedback="";
     this.collectionEntries=[];this.collectionListeners=new Set();this.collectionSelection=new Set();
     this.prototypeState=this.Prototype.createState();
     const hostPath = require("node:path").join(pluginRoot, "host.js");
-    for (const name of ["picker.js", "processing.js"]) {
+    for (const name of ["picker.js", "processing.js", "organization-host.js"]) {
       const file = require("node:path").join(pluginRoot, name);
       delete nodeRequire.cache[nodeRequire.resolve(file)];
     }
@@ -90,7 +92,7 @@ module.exports = class MensLinkPreview extends Plugin {
   saveCollectionPrefs(){clearTimeout(this.prefsTimer);this.prefsTimer=setTimeout(()=>{this.config.collectionPrefs={...this.collectionPrefs};void this.saveData(this.config).catch(()=>{this.collectionError="显示设置未保存，重新打开后可重试。";this.notifyCollection();});},200);}
   async removeCollected(ids){if(this.prototypeState.busy)throw Error("请等待当前整理操作完成。");this.setCollection(await this.Host.collection({operation:"remove",ids}));}
   async organizeCollected(entries){
-    if(this.prototypeState.busy||this.organizing||this.collectionReview)throw Error("请先完成或返回当前预览。");
+    if(this.prototypeState.busy||this.organizing||this.collectionReview||this.organizationReview||this.aiBusy)throw Error("请先完成或返回当前预览。");
     if(!entries.length||entries.length>100)throw Error("每批请选择1–100项。");
     this.organizing=true;this.notifyCollection();
     try{const items=entries.map(e=>({...e.input,kind:e.input.kind==="file"?undefined:e.input.kind,isFolder:e.input.is_folder,collectionId:e.id,collectionRevision:e.revision,selected:true}));
@@ -112,6 +114,17 @@ module.exports = class MensLinkPreview extends Plugin {
     }catch(error){this.collectionFeedback=error.message;throw error;}finally{r.saving=false;this.notifyCollection();}
   }
   openSettings(){this.app.setting.open();this.app.setting.openTabById(this.manifest.id);}
+  async requestOrganization(action){
+    if(this.aiBusy||this.organizing||this.collectionReview||this.organizationReview)throw Error("请先完成或放弃当前预览。");
+    const entries=this.collectionEntries.filter(x=>this.collectionSelection.has(x.id));this.aiBusy=true;this.organizationError="";this.updateStudio();
+    try{this.organizationReview=await this.Host.organizationProposal(entries,action);this.collectionFeedback="建议已准备好，请在中栏核对并确认。";await this.openCollection();}
+    catch(error){this.organizationError=error.message;this.collectionFeedback=error.message;throw error;}finally{this.aiBusy=false;this.updateStudio();}
+  }
+  async applyOrganization(){
+    const r=this.organizationReview;if(!r||r.saving)return;r.saving=true;this.notifyCollection();
+    try{const result=r.proposal.action==="classify"?await this.Host.applyClassification(r):await this.Host.saveOrganizationReport(r,this.Organization.reportMarkdown(r));this.organizationReview=null;this.collectionPrefs.filter="organized";this.collectionFeedback=result.message;this.collectionSelection.clear();await this.refreshCollection();}
+    catch(error){this.collectionFeedback=error.message;throw error;}finally{r.saving=false;this.updateStudio();}
+  }
   async showReviews(){this.collectionPrefs.filter="pending";this.collectionSelection.clear();await this.openCollection();this.notifyCollection();}
   updateStudio(){const v=this.app.workspace.getLeavesOfType(VIEW)[0]?.view;if(v?.prototype)v.prototype.render();this.notifyCollection();}
   async openStudio(page="ai"){

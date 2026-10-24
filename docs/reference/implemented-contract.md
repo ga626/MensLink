@@ -60,3 +60,11 @@ verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；�
 每次1–100项，最多1000条；每段文字250000字符、总计1000000字符。输入类型与路径验证；本地位置去重不区分大小写。清单不产生可检索来源和 Agent 权限。SQLite 加表可回退，旧数据不重建；完整管理配对与持久任务未接入。Vault 笔记创建与清单回写分开，回写失败保留成果并提示。
 
 收集接口不再接受 sample 或 demo=true。旧 Demo 字段仅为读取历史记录保留；普通列表不自动生成演示内容。笔记目标限制为 MensLink/ 下的 Markdown；旧开发演示目录不自动迁移或覆盖。
+
+## 整理建议开发接口
+
+`organization-proposal --request -` 接受 `action=classify/experience/summary`、`provider=scenario` 与 `sources[{id,name,path,text}]`；不读取数据库或未选文件。最多20份、单份1000000字符、合计2000000字符。返回 suggestions、sections、evidence 与 disclosure；依据含选中笔记完整正文 SHA-256。
+
+场景适配器嵌入固定合成正文摘要及预置响应；普通资料或已修改正文返回 scenario_not_matched，其他 provider 返回 model_not_connected。结构化接口为后续模型适配器保留，当前没有网络模型、费用或通用对话。
+
+插件在中栏审阅，应用前复核笔记正文摘要与清单 revision。分类经 Vault API 重命名库内笔记，再通过 collection.complete 更新路径；台账失败时尝试回退文件位置，回退失败报告保留位置。报告保存为新 Markdown，经相同清单接口登记；失败保留已写文件并报告，不伪装事务成功。没有跨 Vault 与 SQLite 的完整原子事务，也没有持久审阅队列。场景准备另见 [原型场景](../development/prototype-scenarios.md)。
