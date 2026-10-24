@@ -79,7 +79,7 @@ function renderAI(body,plugin) {
   });
   const actions=e(body,"div","mlf-actions");
   button(actions,s.mode==="category"?"生成分类建议（示例）":"生成经验候选（示例）",async()=>{
-    if(!s.goal.trim())throw Error("请填写本次要求。");const j=add(s,s.mode,scope);if(s.paused){j.status="paused";j.pauseOrigin="global";}
+    if(!s.goal.trim())throw Error("请填写本次要求。");const currentScope=plugin.collectionEntries.filter(x=>plugin.collectionSelection.has(x.id));const j=add(s,s.mode,currentScope);
     s.focus=j.id;plugin.collectionPrefs.filter="pending";plugin.collectionStatus="";plugin.notifyCollection();await plugin.openCollection();s.message="示例任务已加入仓库，完成后在中栏确认。";plugin.updateStudio();
   },false,true);
   button(actions,"查看仓库待确认",()=>plugin.showReviews());

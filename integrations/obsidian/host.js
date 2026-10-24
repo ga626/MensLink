@@ -6,6 +6,12 @@ const {ComputerPicker}=require("./picker");
 const {createProcessing}=require("./processing");
 const ROOT = "MensLink 演示";
 
+function collectionReferences(entry,inputs){
+  const normalized=value=>path.resolve(value).toLowerCase().replace(/[\\/]+$/,"");
+  const location=normalized(entry.path);
+  return inputs.filter(v=>v.collectionId&&(location===normalized(v.path)||(v.isFolder&&location.startsWith(normalized(v.path)+path.sep)))).map(v=>({id:v.collectionId,revision:v.collectionRevision}));
+}
+
 function describePath(value) {
   const full = path.resolve(value);
   if (!/^[a-z]:[\\/]/i.test(full)) throw Error("本轮仅选择本地磁盘位置。");
@@ -91,11 +97,11 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
       const result=await processing.prepare(local.map(x=>describePath(x.path).path));
       const labels={encoding_not_supported:"编码不支持，请保存为 UTF-8",file_too_large:"单文件超过 512 KiB，请缩小文件",source_unavailable:"文件不可访问，请检查位置或权限",format_not_supported:"此格式暂未解析，只登记位置",empty_text:"文件没有可收录的文字",links_not_allowed:"跳过链接或联接目录"};
       const human=text=>Object.entries(labels).reduce((s,[code,label])=>s.replace(code,label),text);
-      const combined=[...result.entries.map(x=>({...x,collectionRefs:local.filter(v=>v.collectionId&&(x.path.toLowerCase()===v.path.toLowerCase()||(v.isFolder&&x.path.toLowerCase().startsWith(v.path.replace(/[\\/]+$/,"").toLowerCase()+path.sep)))).map(v=>({id:v.collectionId,revision:v.collectionRevision})),coverage:x.error?(labels[x.error]||human(x.coverage)):x.coverage,selected:true})),...items.filter(x=>x.demo||x.kind).map(x=>({...x,collectionRefs:x.collectionId?[{id:x.collectionId,revision:x.collectionRevision}]:[]}))];
+      const combined=[...result.entries.map(x=>({...x,collectionRefs:collectionReferences(x,local),coverage:x.error?(labels[x.error]||human(x.coverage)):x.coverage,selected:true})),...items.filter(x=>x.demo||x.kind).map(x=>({...x,collectionRefs:x.collectionId?[{id:x.collectionId,revision:x.collectionRevision}]:[]}))];
       return {items:combined.slice(0,100),warnings:result.warnings.map(human),truncated:result.truncated||combined.length>100};
     },
     async droppedItems(files){const electron=require("electron");return files.map(file=>{const p=electron.webUtils?.getPathForFile(file)||file.path;if(!p)throw Error("无法取得此项的本地位置，请使用浏览按钮。");return describePath(p);});},
     async pickItems(){return (await picker.pick()).map(x=>describePath(x.path));}
   };
 }
-module.exports={createHost,describePath};
+module.exports={createHost,describePath,collectionReferences};

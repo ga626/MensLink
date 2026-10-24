@@ -5,7 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {createHash} = require("node:crypto");
 const ui = require("../../integrations/obsidian/assistant");
-const {createHost, describePath} = require("../../integrations/obsidian/host");
+const {createHost, describePath,collectionReferences} = require("../../integrations/obsidian/host");
+
+test("来源匹配兼容斜杠和大小写，文件夹不匹配同名前缀目录",{skip:process.platform!=="win32"},()=>{
+  const inputs=[{path:"D:/fixture/topic/",isFolder:true,collectionId:"folder",collectionRevision:2},{path:"d:/FIXTURE/topic/a.md",collectionId:"file",collectionRevision:4}];
+  assert.deepEqual(collectionReferences({path:"D:\\fixture\\topic\\a.md"},inputs),[{id:"folder",revision:2},{id:"file",revision:4}]);
+  assert.deepEqual(collectionReferences({path:"D:\\fixture\\topic-other\\a.md"},inputs),[]);
+});
 
 function setup(t) {
   const root = fs.mkdtempSync(path.join(__dirname, "../../local/assistant-test-"));
