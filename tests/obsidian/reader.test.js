@@ -21,7 +21,7 @@ test("固定版本需要三个完整 UUID，不能把路径放进身份", () => 
   assert.throws(() => argumentsFor("fetch", { source_id: "../x", revision_id: id, chunk_id: id }), { code: "invalid_argument" });
   assert.throws(() => argumentsFor("fetch", { source_id: id, chunk_id: id }), { code: "invalid_argument" });
 });
-test("没有合成预览身份时拒绝配置", () => {
+test("没有冻结候选身份时拒绝配置", () => {
   assert.throws(() => new PreviewReader({}, "unused"), { code: "preview_not_configured" });
 });
 
@@ -52,6 +52,9 @@ test("实际 Vault 的独立开发安装校验摘要、自定义配置目录与�
     dataRoot: path.join(install, "data"), candidateRoot: candidate, candidateManifestSha256: hash(manifest) };
   const reader = new PreviewReader(config, vault, "custom-config");
   reader.close();
+  // 用户开发库不再自动注入示例；身份仍由渠道、Vault 与候选摘要校验。
+  const realReader = new PreviewReader({ ...config, synthetic: false }, vault, "custom-config");
+  realReader.close();
   for (const changed of [{ channel: "stable" }, { pluginId: "menslink" }, { vaultRoot: root },
     { dataRoot: path.join(vault, "data") }, { candidateRoot: root }])
     assert.throws(() => new PreviewReader({ ...config, ...changed }, vault, "custom-config"), { code: "unexpected_vault" });

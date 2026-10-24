@@ -31,7 +31,7 @@ function argumentsFor(operation, input = {}) {
 
 class PreviewReader {
   constructor(config, vaultRoot, configDir = ".obsidian") {
-    if (!config?.synthetic || !UUID.test(config.libraryId || "") || !/^[0-9a-f]{40}$/.test(config.sourceSha || ""))
+    if (!config || !UUID.test(config.libraryId || "") || !/^[0-9a-f]{40}$/.test(config.sourceSha || ""))
       throw new PreviewError("preview_not_configured");
     const dataRoot = path.resolve(config.dataRoot || "");
     const candidateRoot = path.resolve(config.candidateRoot || "");
