@@ -463,7 +463,7 @@ module.exports = class MensLinkPreview extends Plugin {
   async openStudio(page="ai"){
     if(["pending","tasks"].includes(page))return this.showReviews(page==="pending"?"review":"");
     if(this.prototypeState.busy||this.studioState.saving)throw Error("请等待当前操作完成。");
-    this.flowState.mode=page==="experience"?"experience":"category";
+    this.Flow.setMode(this.flowState,page==="experience"?"experience":"category");
     this.prototypeState.page="ai";await this.openAssistant();const v=this.app.workspace.getLeavesOfType(VIEW)[0].view;if(!v.prototype)await v.onOpen();v.prototype.render();
   }
   async showTasks(){this.collectionPrefs.tasks=true;await this.openCollection();this.notifyCollection();}

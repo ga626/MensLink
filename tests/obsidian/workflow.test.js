@@ -1,6 +1,11 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
 const f=require("../../integrations/obsidian/workflow");
+test("分类和经验的要求分别保留，切换后任务使用对应要求",()=>{
+ const s=f.createState();s.goal="按我现有项目分";f.setMode(s,"experience");assert.match(s.goal,/结果依据/);
+ s.goal="提炼这次复盘的失败教训";f.setMode(s,"category");assert.equal(s.goal,"按我现有项目分");
+ f.setMode(s,"experience");assert.equal(f.add(s,"experience").goal,"提炼这次复盘的失败教训");
+});
 test("全局暂停经过检查点，恢复不唤醒手动暂停项",()=>{
  const s=f.createState();f.seed(s);f.pauseAll(s);
  assert.equal(s.jobs.find(x=>x.id.endsWith("audio")).status,"pausing");

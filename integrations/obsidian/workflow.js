@@ -3,7 +3,13 @@
 const ACTIVE = new Set(["queued", "running", "pausing", "paused", "review", "failed"]);
 const LABELS = {queued:"排队",running:"处理中",pausing:"等待暂停点",paused:"已暂停",review:"待确认",failed:"失败",completed:"已完成",cancelled:"已取消"};
 const STAGES = ["取得内容", "处理内容", "核对依据", "等待确认"];
-function createState() { return {jobs:[], paused:false, serial:0, tick:0, mode:"category", goal:"按项目主题分类，沿用现有分类；不确定的先保留。", message:"", conversation:[], focus:null}; }
+const GOALS={category:"按项目主题分类，沿用现有分类；不确定的先保留。",experience:"提炼有结果依据、适用条件和反例的可复用经验；没有依据的保留待验证。"};
+function createState() { return {jobs:[], paused:false, serial:0, tick:0, mode:"category", goals:{...GOALS},goal:GOALS.category, message:"", conversation:[], focus:null}; }
+function setMode(state,mode){
+  if(!Object.hasOwn(GOALS,mode))return;
+  state.goals??={...GOALS};state.goals[state.mode]=state.goal;
+  state.mode=mode;state.goal=state.goals[mode];
+}
 function add(state, kind, entries=[]) {
   const id="prototype-"+(++state.serial), names=entries.map(x=>x.input?.name||x.name).slice(0,100);
   const titles={category:"分类建议",experience:"经验提炼",report:"摘要与综合报告",rules:"规则建议"};
@@ -65,17 +71,17 @@ function ui(container) {
 function renderAI(body,plugin) {
   const {e,button,field}=ui(body),s=plugin.flowState;
   e(body,"h3","","AI 助手");e(body,"p","mlf-muted","只围绕选定资料分类、提炼和生成报告。");
-  const modes=e(body,"div","mlf-tabs");for(const [id,label] of [["category","分类整理"],["experience","提炼经验"]]){const b=button(modes,label,()=>{s.mode=id;plugin.updateStudio();});b.setAttribute("aria-pressed",String(s.mode===id));}
+  const modes=e(body,"div","mlf-tabs");for(const [id,label] of [["category","分类整理"],["experience","提炼经验"]]){const b=button(modes,label,()=>{setMode(s,id);plugin.updateStudio();});b.setAttribute("aria-pressed",String(s.mode===id));}
   const scope=plugin.collectionEntries.filter(x=>plugin.collectionSelection.has(x.id));
   e(body,"p","mlf-scope",scope.length?`仓库已选 ${scope.length} 项` :"尚未选资料 · 可直接用内置示例体验");
   for(const x of scope.slice(0,4))e(body,"div","mlf-source",x.input.name);if(scope.length>4)e(body,"small","mlf-muted",`另 ${scope.length-4} 项`);
   button(body,"到仓库选择资料",()=>plugin.openCollection());
   field(body,s.mode==="category"?"希望怎样分类？":"希望提炼什么经验？",s.goal,v=>s.goal=v,true).placeholder=s.mode==="category"?"例如：按项目分，教程只加标签；不确定的先留着":"例如：提炼这次复盘中有结果依据、可复用的做法";
   const conversation=e(body,"div","mlf-conversation");
-  for(const m of s.conversation.slice(-4)){e(conversation,"strong","",m.role==="user"?"你的要求":"助手 · 示例回复");e(conversation,"p","",m.text);}
+  for(const m of s.conversation.filter(m=>m.mode===s.mode).slice(-4)){e(conversation,"strong","",m.role==="user"?"你的要求":"助手 · 示例回复");e(conversation,"p","",m.text);}
   button(body,"更新本次整理要求",()=>{
     if(!s.goal.trim())throw Error("先写下这次的分类或提炼要求。");
-    s.conversation.push({role:"user",text:s.goal},{role:"assistant",text:s.mode==="category"?"示例：将按你描述的要求展示分类草案，优先已有分类；无法判断的保留待确认。未读取资料或调用模型。":"示例：先核对问题、做法与结果依据，再提出经验候选；没有结果依据的只记为待验证建议。"});plugin.updateStudio();
+    s.conversation.push({mode:s.mode,role:"user",text:s.goal},{mode:s.mode,role:"assistant",text:s.mode==="category"?"示例：将按你描述的要求展示分类草案，优先已有分类；无法判断的保留待确认。未读取资料或调用模型。":"示例：先核对问题、做法与结果依据，再提出经验候选；没有结果依据的只记为待验证建议。"});plugin.updateStudio();
   });
   const actions=e(body,"div","mlf-actions");
   button(actions,s.mode==="category"?"生成分类建议（示例）":"生成经验候选（示例）",async()=>{
@@ -138,4 +144,4 @@ function renderSettings(container,plugin) {
   const status=e(container,"p","mlf-muted");status.setAttribute("role","status");
   button(container,"保存原型偏好",async()=>{await save();status.textContent="原型偏好已保存在本开发版；未建立连接或改变实际导入过滤。";},false,true);
 }
-module.exports={createState,add,seed,action,pauseAll,resumeAll,tick,decide,view,LABELS,STAGES,ACTIVE,renderAI,renderReview,renderSettings};
+module.exports={createState,setMode,add,seed,action,pauseAll,resumeAll,tick,decide,view,LABELS,STAGES,ACTIVE,renderAI,renderReview,renderSettings};
