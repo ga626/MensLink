@@ -27,6 +27,8 @@ function setup(t) {
   return {host,root,entries,opened};
 }
 
+const testItem = () => ({name:"测试资料.md",path:"synthetic/test.md",category:"项目报告",text:"测试正文"});
+
 test("元数据来源明确缺正文；粘贴文字可生成正文；危险标题不会越界",()=>{
   const [file,folder,paste]=ui.plan([{name:"报告.pdf",path:"synthetic/report.pdf"},{name:"资料目录",path:"synthetic/folder",isFolder:true},{name:"../con.md",path:"用户粘贴",kind:"paste",text:"人工提供的文字"}]);
   assert.match(ui.markdown(file),/未读正文/);assert.match(ui.markdown(folder),/未展开子文件/);
@@ -36,7 +38,7 @@ test("元数据来源明确缺正文；粘贴文字可生成正文；危险标�
 });
 
 test("同标题再次整理不覆盖人工笔记；记录链接绑定实际后缀路径",async t=>{
-  const {host,root,opened}=setup(t);const p=ui.plan(ui.samples().slice(0,1))[0];const plans=[{...p,target:ui.target(p),markdown:ui.markdown(p)}];
+  const {host,root,opened}=setup(t);const p=ui.plan([testItem()])[0];const plans=[{...p,target:ui.target(p),markdown:ui.markdown(p)}];
   const first=await host.publish(plans);fs.appendFileSync(path.join(root,first.items[0].path),"人工笔记保留");
   const before=fs.readFileSync(path.join(root,first.items[0].path));const second=await host.publish(plans);
   assert.notEqual(second.items[0].path,first.items[0].path);assert.deepEqual(fs.readFileSync(path.join(root,first.items[0].path)),before);
@@ -46,7 +48,7 @@ test("同标题再次整理不覆盖人工笔记；记录链接绑定实际后�
 });
 
 test("仓库保存保持中栏，用户点击后才原生打开成果",async t=>{
-  const {host,opened}=setup(t),p=ui.plan(ui.samples().slice(0,1))[0];
+  const {host,opened}=setup(t),p=ui.plan([testItem()])[0];
   const result=await host.publish([{...p,target:ui.target(p),markdown:ui.markdown(p)}],{openRecord:false});
   assert.equal(opened.length,0);await host.openNote(result.items[0].path);
   assert.equal(opened.at(-1),result.items[0].path);

@@ -30,7 +30,7 @@ public static class CollectionRules
         if (item.Kind == "sample" && !item.Demo) throw new ContractException("invalid_argument");
         return item.Kind + ":" + item.Path;
     }
-    public static bool ValidNote(string path) => path is not null && path.StartsWith("MensLink 演示/", StringComparison.Ordinal)
+    public static bool ValidNote(string path) => path is not null && path.StartsWith("MensLink/", StringComparison.Ordinal)
         && path.EndsWith(".md", StringComparison.Ordinal) && !path.Contains('\\')
         && !path.Split('/').Any(x => x is "" or "." or "..");
 }

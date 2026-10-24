@@ -14,11 +14,11 @@ test("收集仓库：跨进程保留、幂等、权限分离、事务回滚和�
   assert.equal(call("status").source_count,0,"收集不自动发布到检索与Agent");
   for(const item of [{name:"坏路径",path:"relative.md"},{name:"坏类型",path:"x",kind:"execute"},{name:"坏链接",path:"javascript:alert(1)",kind:"url"},{name:"凭据链接",path:"https://a:b@example.com",kind:"url"},null])assert.equal(collection({operation:"add",items:[item]}).error,"invalid_argument");
   const a=snapshot.entries[0],b=snapshot.entries[1];
-  assert.equal(collection({operation:"complete",updates:[{id:a.id,expected_revision:1,note_paths:["MensLink 演示/资料/a.md"]},{id:b.id,expected_revision:9,note_paths:["MensLink 演示/资料/b.md"]}]}).error,"collection_changed");
+  assert.equal(collection({operation:"complete",updates:[{id:a.id,expected_revision:1,note_paths:["MensLink/资料/a.md"]},{id:b.id,expected_revision:9,note_paths:["MensLink/资料/b.md"]}]}).error,"collection_changed");
   assert(collection({operation:"list"}).entries.every(x=>x.revision===1),"整个批次回滚");
-  for(const note of ["../a.md","MensLink 演示/../a.md","MensLink 演示/资料\\a.md"])assert.equal(collection({operation:"complete",updates:[{id:a.id,expected_revision:1,note_paths:[note]}]}).error,"invalid_argument");
-  snapshot=collection({operation:"complete",updates:[{id:a.id,expected_revision:1,note_paths:["MensLink 演示/资料/a.md"]}]});assert.equal(snapshot.entries.find(x=>x.id===a.id).revision,2);
-  assert.equal(collection({operation:"complete",updates:[{id:a.id,expected_revision:1,note_paths:["MensLink 演示/资料/a.md"]}]}).error,"collection_changed");
+  for(const note of ["../a.md","MensLink/../a.md","MensLink/资料\\a.md"])assert.equal(collection({operation:"complete",updates:[{id:a.id,expected_revision:1,note_paths:[note]}]}).error,"invalid_argument");
+  snapshot=collection({operation:"complete",updates:[{id:a.id,expected_revision:1,note_paths:["MensLink/资料/a.md"]}]});assert.equal(snapshot.entries.find(x=>x.id===a.id).revision,2);
+  assert.equal(collection({operation:"complete",updates:[{id:a.id,expected_revision:1,note_paths:["MensLink/资料/a.md"]}]}).error,"collection_changed");
   assert.equal(collection({operation:"remove",ids:[a.id]}).entries.length,2);assert.equal(fs.readFileSync(file,"utf8"),"# 合成文字\n保持原件");
   assert.equal(collection({operation:"remove",ids:[null]}).error,"invalid_argument");
 });

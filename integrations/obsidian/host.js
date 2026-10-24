@@ -4,7 +4,7 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const {ComputerPicker}=require("./picker");
 const {createProcessing}=require("./processing");
-const ROOT = "MensLink 演示";
+const ROOT = "MensLink";
 
 function collectionReferences(entry,inputs){
   const normalized=value=>path.resolve(value).toLowerCase().replace(/[\\/]+$/,"");
@@ -33,9 +33,9 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
   const app=plugin.app, vault=app.vault;
   plugin.register(()=>picker.cancel());
   function checked(relative) {
-    if (!relative.startsWith(ROOT+"/") || relative.includes("\\") || relative.split("/").some(x=>!x||x==="."||x==="..") || !relative.endsWith(".md")) throw Error("生成路径必须位于独立演示目录中。");
+    if (!relative.startsWith(ROOT+"/") || relative.includes("\\") || relative.split("/").some(x=>!x||x==="."||x==="..") || !relative.endsWith(".md")) throw Error("生成路径必须位于 MensLink 独立目录中。");
     const base=vault.adapter.getBasePath(), full=path.join(base,...relative.split("/"));
-    for(let p=path.dirname(full);p!==base;p=path.dirname(p)){if(!p.startsWith(base+path.sep))throw Error("路径越界。");if(fs.existsSync(p)&&fs.lstatSync(p).isSymbolicLink())throw Error("演示输出目录不能是链接。");}
+    for(let p=path.dirname(full);p!==base;p=path.dirname(p)){if(!p.startsWith(base+path.sep))throw Error("路径越界。");if(fs.existsSync(p)&&fs.lstatSync(p).isSymbolicLink())throw Error("MensLink 输出目录不能是链接。");}
     return relative;
   }
   async function ensureFolder(relative) {
@@ -67,7 +67,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
       for(const p of plans){const file=await createNote(p.target,p.markdown);items.push({title:p.title,path:file.path,collectionRefs:p.collectionRefs||[],sha256:createHash("sha256").update(p.markdown).digest("hex")});}
       const batch=new Date().toISOString().replace(/[:.]/g,"-")+"-"+require("node:crypto").randomBytes(3).toString("hex");
       const links=items.map(x=>"- [["+x.path.slice(0,-3)+"]]");
-      const content=["# 本次整理记录","","> MensLink 开发版：文字正文、示例或明确标识缺正文的来源卡。","","## 已生成的资料","",...links,"","## 接下来怎么用","","点击以上链接，用 Obsidian 原生编辑器阅读，也可从左侧 MensLink 演示/资料 找到笔记。","","直接编辑“我的笔记”，用 Obsidian 搜索和双向链接继续整理。停止插件后笔记仍然可读。","","## 边界","","只新建文件，不移动原件，不覆盖已有笔记，不开放给 Agent。MD/TXT 正文经 Core 读取，确认前复核原件；PDF/网页解析、AI 分类和同步后台尚未接入。",""].join("\n");
+      const content=["# 本次整理记录","","记录本次收集、预览和确认保存的笔记。","","## 已生成的资料","",...links,"","## 接下来怎么用","","点击以上链接，用 Obsidian 原生编辑器阅读，也可从左侧 MensLink/资料 找到笔记。","","直接编辑“我的笔记”，用 Obsidian 搜索和双向链接继续整理。停止插件后笔记仍然可读。","","## 边界","","只新建文件，不移动原件，不覆盖已有笔记，不开放给 Agent。MD/TXT 正文经本地读取，确认前复核原件；PDF/网页解析、AI 分类和同步后台尚未接入。",""].join("\n");
       const record=await createNote(ROOT+"/整理记录/"+batch+".md",content);
       if(options.openRecord!==false)try { await openNote(record.path); } catch (err) { plugin.lastOpenWarning=err.message; }
       const updates=new Map();for(const item of items)for(const ref of item.collectionRefs){if(!updates.has(ref.id))updates.set(ref.id,{id:ref.id,expected_revision:ref.revision,note_paths:[]});updates.get(ref.id).note_paths.push(item.path);}
@@ -79,25 +79,24 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
   return {
     openNote,publish,
     changed:()=>plugin.notifyCollection?.(),
-    task:value=>plugin.setCollectionTask?.(value),
     collection:request=>processing.collection(request),
     async collectItems(items){
-      const inputs=items.map(x=>{const local=!x.demo&&!x.kind;if(local)describePath(x.path);return {name:x.name,path:x.path,kind:x.demo?"sample":x.kind||"file",text:x.text||null,category:x.category||"待整理",demo:!!x.demo,is_folder:!!x.isFolder,size:local&&!x.isFolder?fs.statSync(x.path).size:null};});
+      const inputs=items.map(x=>{const local=!x.kind;if(local)describePath(x.path);return {name:x.name,path:x.path,kind:x.kind||"file",text:x.text||null,category:x.category||"待整理",is_folder:!!x.isFolder,size:local&&!x.isFolder?fs.statSync(x.path).size:null};});
       const result=await processing.collection({operation:"add",items:inputs});
       if(plugin.collectionPrefs)plugin.collectionPrefs.filter="pending";plugin.collectionStatus="";
-      plugin.collectionFeedback=`已收集 ${items.length} 项，选择后点击“预览并整理”；保存位置为 MensLink 演示/资料。`;
+      plugin.collectionFeedback=`已收集 ${items.length} 项，选择后点击“预览并整理”；保存位置为 MensLink/资料。`;
       plugin.setCollection?.(result);await plugin.openCollection?.();return result;
     },
     async openCollectedNote(entry){for(const note of entry.note_paths||[]){checked(note);allowed.add(note);}if(!entry.note_paths?.length)throw Error("尚未生成整理笔记，请先选择整理。");return openNote(entry.note_paths[0]);},
-    async openSource(entry){const x=entry.input;if(x.kind==="file"){const info=describePath(x.path);if(!info.isFolder&&!/\.(md|txt|pdf|png|jpe?g|gif|webp|mp3|wav|mp4|webm|csv|xlsx)$/i.test(info.path))throw Error("此类型不直接启动，请在资源管理器中打开。");const error=await require("electron").shell.openPath(info.path);if(error)throw Error("无法打开原件，请检查文件是否仍在原位置。");}else if(x.kind==="url"){const url=new URL(x.path);if(!["http:","https:"].includes(url.protocol))throw Error("链接不可用。");await require("electron").shell.openExternal(url.href);}else throw Error("粘贴文字和手工示例没有独立原件，可整理后查看笔记。");},
+    async openSource(entry){const x=entry.input;if(x.kind==="file"){const info=describePath(x.path);if(!info.isFolder&&!/\.(md|txt|pdf|png|jpe?g|gif|webp|mp3|wav|mp4|webm|csv|xlsx)$/i.test(info.path))throw Error("此类型不直接启动，请在资源管理器中打开。");const error=await require("electron").shell.openPath(info.path);if(error)throw Error("无法打开原件，请检查文件是否仍在原位置。");}else if(x.kind==="url"){const url=new URL(x.path);if(!["http:","https:"].includes(url.protocol))throw Error("链接不可用。");await require("electron").shell.openExternal(url.href);}else throw Error("粘贴文字没有独立原件，可整理后查看笔记。");},
     cancelOperation(){picker.cancel();processing.cancel();},
     async prepareItems(items){
-      const local=items.filter(x=>!x.demo&&!x.kind);
+      const local=items.filter(x=>!x.kind);
       if(!local.length)return {items:items.map(x=>({...x,collectionRefs:x.collectionId?[{id:x.collectionId,revision:x.collectionRevision}]:[]})),warnings:[],truncated:false};
       const result=await processing.prepare(local.map(x=>describePath(x.path).path));
       const labels={encoding_not_supported:"编码不支持，请保存为 UTF-8",file_too_large:"单文件超过 512 KiB，请缩小文件",source_unavailable:"文件不可访问，请检查位置或权限",format_not_supported:"此格式暂未解析，只登记位置",empty_text:"文件没有可收录的文字",links_not_allowed:"跳过链接或联接目录"};
       const human=text=>Object.entries(labels).reduce((s,[code,label])=>s.replace(code,label),text);
-      const combined=[...result.entries.map(x=>({...x,collectionRefs:collectionReferences(x,local),coverage:x.error?(labels[x.error]||human(x.coverage)):x.coverage,selected:true})),...items.filter(x=>x.demo||x.kind).map(x=>({...x,collectionRefs:x.collectionId?[{id:x.collectionId,revision:x.collectionRevision}]:[]}))];
+      const combined=[...result.entries.map(x=>({...x,collectionRefs:collectionReferences(x,local),coverage:x.error?(labels[x.error]||human(x.coverage)):x.coverage,selected:true})),...items.filter(x=>x.kind).map(x=>({...x,collectionRefs:x.collectionId?[{id:x.collectionId,revision:x.collectionRevision}]:[]}))];
       return {items:combined.slice(0,100),warnings:result.warnings.map(human),truncated:result.truncated||combined.length>100};
     },
     async droppedItems(files){const electron=require("electron");return files.map(file=>{const p=electron.webUtils?.getPathForFile(file)||file.path;if(!p)throw Error("无法取得此项的本地位置，请使用浏览按钮。");return describePath(p);});},

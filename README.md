@@ -4,7 +4,7 @@
 
 **当前有维护者自用开发候选与本机安装工具，没有公开稳定版本。** 本机已搭建的范围与实际检查见 [当前状态](project_status/current.md)，执行顺序见 [验证与原型计划](docs/plans/validation-prototype-github.md)。Windows 10 22H2 x64 与 Windows 11 x64 是产品目标；支持情况只按真实回执填写。
 
-本轮先看 [收集仓库原型](docs/user/frontend-prototype.md)：中栏只有待整理／已整理，预览和待确认也在中栏；右栏是收集资料／AI 助手，模型与 Codex 选项集中到原生设置。电脑混选、清单持久化、MD/TXT 预览及确认后新建 Markdown 真实可用；AI 分类、经验提炼、媒体和暂停队列为显式交互示例。
+本轮先看 [收集仓库原型](docs/user/frontend-prototype.md)：中栏只有待整理／已整理，预览和确认也在中栏；右栏是收集资料／AI 助手，模型与 Codex 选项集中到原生设置。电脑混选、清单持久化、MD/TXT 预览及确认后新建 Markdown 真实可用；AI、媒体、同步和后台任务尚未接通，界面只显示真实未连接状态。
 
 ## 本阶段可以做什么
 
@@ -13,7 +13,7 @@
 - 用只读管道服务和官方 SDK 的 MCP 桥提供 `search/fetch/status`；默认私人来源不返回给 Agent。
 - 对重复导入、版本变化、范围、预算及撤销进行本机合成样本检查。
 
-新增 [Obsidian 开发版](docs/user/development-version.md)：可在指定实际 Vault 使用独立演示资料进行真实检索、固定版本阅读与复制引用，等待原型评审。完整插件管理、PDF/网页解析、语义检索、平台同步、稳定安装升级、正式记忆与规则模块仍待实现。完整计划中的接口字段不代表当前程序已经支持。
+新增 [Obsidian 开发版](docs/user/development-version.md)：可在指定实际 Vault 选择资料、预览并确认生成普通 Markdown。完整插件管理、PDF/网页解析、语义检索、平台同步、稳定安装升级、正式记忆与规则模块仍待实现。完整计划中的接口字段不代表当前程序已经支持。
 
 ## 本机开发
 
