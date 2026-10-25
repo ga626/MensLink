@@ -37,7 +37,7 @@ MensLink 采用单仓库、短分支开发：`main → codex/<topic> → PR → 
 
 开发验收先在实际 Vault 加载开发版，使用独立开发数据根及合成资料验证检索、阅读与复制；不自动读取该 Vault 的私人正文。真实资料导入另走已有预览/确认与授权合同。安装、启用、更新、回退、与稳定版并存，以及退出不影响日用宿主，都应有真实宿主回执。
 
-当前源码已实现 `menslink-dev`、独立 view/CSS、库与配置目录绑定、候选摘要核验和实际 Vault 部署工具；真实加载与安装结果以当次本机回执为准。默认整理助手选择时只取得位置元数据；用户点预览后读取其明确选择范围的 UTF-8 MD/TXT，确认时复核原件并在 `MensLink/` 新建普通笔记。自动测试使用隔离合成样本，不把测试数据展示为产品内容。旧检索视图不再作为当前入口。稳定版及两个真实渠道并存验收仍待完成，不以开发版安装冒充稳定版交付。旧 `menslink-preview` 候选只供历史复现，不改名后直接安装。
+当前源码已实现 `menslink-dev`、独立 view/CSS、库与配置目录绑定、候选摘要核验和实际 Vault 部署工具；真实加载与安装结果以当次本机回执为准。默认整理助手选择时只取得位置元数据；用户点预览后读取其明确选择范围的 UTF-8 MD/TXT，确认时复核原件并在 `MensLink/` 新建普通笔记。自动测试使用项目内合成样本；用户评审的合成案例通过正常收集与提炼接口准备，正文标明来源，不增设演示按钮。旧检索视图不再作为当前入口。稳定版及两个真实渠道并存验收仍待完成，不以开发版安装冒充稳定版交付。旧 `menslink-preview` 候选只供历史复现，不改名后直接安装。
 
 开发候选从干净提交生成。对已打开且启用社区插件的目标库，可执行：
 
@@ -46,7 +46,7 @@ python scripts/package_preview.py --label dev-vault-1
 python scripts/install_dev.py --candidate local/obsidian-preview/candidates/dev-vault-1 --obsidian-cli '<Obsidian.com 路径>' --vault '<实际库名称>'
 ```
 
-安装工具通过已安装 Obsidian CLI 读取真实 Vault/configDir，核验并复制冻结候选，准备独立空资料库，仅替换 `menslink-dev` 并启用、打开工作台；回执与备份在 `local/dev-installs/`。它不重启宿主、不改全局 Codex 配置。当前依赖本机项目 .NET runtime，尚不是面向普通用户的自包含安装器。升级会保留前次开发数据根；暂不迁移开发数据。用户操作见 [开发版怎么用](user/development-version.md)。
+安装工具通过已安装 Obsidian CLI 读取真实 Vault/configDir，核验并复制冻结候选，准备独立空资料库，仅替换 `menslink-dev` 并启用、打开工作台；回执与备份在 `local/dev-installs/`。它不重启宿主、不改全局 Codex 配置。当前依赖本机项目 .NET runtime，尚不是面向普通用户的自包含安装器。升级通过 SQLite backup 一致保留开发清单和任务；若旧版有未保存提炼草稿，先备份并导入独立待审阅任务，失败回退时恢复旧草稿。用户操作见 [开发版怎么用](user/development-version.md)。
 
 Codex 目前是开发与测试执行者，负责代码、进程、插件和协议验证。作为产品使用方的 Codex 原生 MCP 接入仍未完成；SDK/命令行检查不代表 Desktop 已出现 MensLink 工具。进入该阶段再验证受支持的注册、宿主加载、授权与真实工具调用，并交代生效方式及撤回办法。
 

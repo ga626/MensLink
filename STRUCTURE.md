@@ -32,3 +32,5 @@
 设置与状态：`integrations/obsidian/workflow.js` 显示保存方式和真实连接状态；`tests/obsidian/workflow.test.js` 验证未接入能力不出现无效配置。
 
 场景原型：`OrganizationContracts.cs` 定义建议合同；CLI 的 `ScenarioOrganizationProvider.cs` 只重放匹配合成正文的响应。`organization.js` 与 `organization-host.js` 负责正常 AI 入口、中栏审阅、范围复核与 Vault 应用。`tests/fixtures/scenarios/` 保存合成资料和响应；`scripts/prepare_scenarios.py` 通过正常接口准备待整理／已整理状态，不向产品加入演示按钮。
+
+独立提炼：`refinement.js` / `refinement.css` 提供第三主入口的任务、范围预检和同页审阅；`refinement-host.js` 连接 Vault、本地原文／场景提供方与耐久检查点。`RefinementContracts.cs` 和 `RefinementStore.cs` 定义管理状态与 SQLite CAS 持久化，CLI `refinement` 为唯一存储入口。`tests/obsidian/refinement.test.js` 覆盖真实 CLI、恢复、冲突、报告、批准和自动草稿。新成果不混入收集列表，原生笔记仍为阅读主体。

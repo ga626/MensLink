@@ -2,6 +2,7 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const ui=require("../../integrations/obsidian/assistant");
 const {renderSettings}=require("../../integrations/obsidian/workflow");
+const RefinementUI=require("../../integrations/obsidian/refinement");
 
 function surface(){
  const doc={createElement:tag=>({tag,children:[],events:{},ownerDocument:doc,classList:{add(){}},append(n){this.children.push(n);},replaceChildren(...nodes){this.children=nodes;},setAttribute(k,v){this[k]=v;},addEventListener(k,f){this.events[k]=f;},remove(){}})};
@@ -35,9 +36,9 @@ test("空仓库不注入预置资料，粘贴来源保留用户输入并交给�
  assert.equal(saved.length,1);assert.equal(saved[0].name,"我的整理资料");assert.equal(state.items.length,0);
 });
 
-test("未接入的设置不提供无效输入、保存或连接成功操作",()=>{
- const root=surface();let writes=0;renderSettings(root,{config:{},saveData(){writes++;}});
+test("设置仅为已实现的自动草稿提供配置，模型和Codex不伪造连接",()=>{
+ const root=surface();let writes=0;renderSettings(root,{config:{},RefinementUI,Refinement:{autoSettings:()=>({enabled:false,folder:"",action:"experience",maxFiles:20})},saveData(){writes++;}});
  assert.match(text(root),/尚未接入模型/);assert.ok(text(root).includes("MensLink/资料"));
- assert.equal(nodes(root).filter(n=>["input","textarea","button"].includes(n.tag)).length,0);
+ assert.ok(button(root,"保存自动草稿设置"));assert.doesNotMatch(text(root),/连接成功|API Key/);
  assert.equal(writes,0);
 });

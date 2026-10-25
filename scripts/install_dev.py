@@ -26,7 +26,7 @@ def validate_candidate(candidate):
     files = manifest["files"]
     if not {"plugin/organization.js", "plugin/organization-host.js"}.issubset(files):
         raise ValueError("Organization interface missing from candidate")
-    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/workflow.js", "plugin/collection.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
+    required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/refinement.js", "plugin/refinement-host.js", "plugin/refinement.css", "plugin/workflow.js", "plugin/collection.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
     if not required.issubset(files):
         raise ValueError("Incomplete candidate")
     actual = {p.relative_to(candidate).as_posix() for p in candidate.rglob("*") if p.is_file()}
@@ -131,11 +131,15 @@ def main():
         shutil.copy2(config / "community-plugins.json", work / "community-plugins.before.json")
     moved = False
     installed = False
+    legacy_review = None
     try:
         if was_enabled:
-            active = evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];return JSON.stringify({busy:!!p?.prototypeState?.busy||!!p?.organizing||!!p?.collectionReview||!!p?.organizationReview||!!p?.aiBusy})})()")
+            active = evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];return JSON.stringify({busy:!!p?.prototypeState?.busy||!!p?.organizing||!!p?.collectionReview||!!p?.organizationReview?.saving||!!p?.aiBusy||!!p?.Refinement?.tasks.some(t=>t.state==='running'),legacyReview:!!p?.organizationReview})})()")
             if active["busy"]:
                 raise RuntimeError("Finish or cancel the active import before installing")
+            if active.get("legacyReview"):
+                legacy_review = evaluate("JSON.stringify(app.plugins.plugins['menslink-dev'].organizationReview)")
+                (work / "legacy-review.json").write_text(json.dumps(legacy_review, ensure_ascii=False, indent=2), encoding="utf-8")
             obsidian("plugin:disable", "id=" + PLUGIN)
         if had_plugin:
             previous = json.loads((target / "data.json").read_text(encoding="utf-8"))
@@ -153,7 +157,8 @@ def main():
                 raise ValueError("Preserved library identity mismatch")
             settings.update(libraryId=library, sources=previous.get("sources", []),
                             collectionPrefs=previous.get("collectionPrefs", {}),
-                            prototypePreferences=previous.get("prototypePreferences", {}))
+                            prototypePreferences=previous.get("prototypePreferences", {}),
+                            refinementAuto=previous.get("refinementAuto", {}))
             if not args.scenario_provider:
                 settings["organizationProvider"] = previous.get("organizationProvider", "none")
             (stage / "data.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -176,6 +181,9 @@ def main():
             raise RuntimeError("Installed runtime identity mismatch")
         if set(check["enabled"]) - {PLUGIN} != set(identity["enabled"]) - {PLUGIN}:
             raise RuntimeError("Unexpected change in other enabled plugins")
+        if legacy_review is not None:
+            value = evaluate("(async()=>{const id=await app.plugins.plugins['menslink-dev'].Refinement.importLegacy(" + json.dumps(legacy_review, ensure_ascii=False) + ");return JSON.stringify({id});})()")
+            receipt["legacy_review_preserved"] = {"backup": "legacy-review.json", "task_id": value["id"]}
         obsidian("command", "id=menslink-dev:open-workbench")
         receipt.update(result="installed_and_opened", library_id=library, runtime=check)
         save()
@@ -194,6 +202,8 @@ def main():
             evaluate("(async()=>{await app.plugins.loadManifests();return JSON.stringify({scanned:true})})()")
             if was_enabled:
                 obsidian("plugin:enable", "id=" + PLUGIN)
+                if legacy_review is not None:
+                    evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];p.organizationReview=" + json.dumps(legacy_review, ensure_ascii=False) + ";p.notifyCollection();return JSON.stringify({restored:true});})()")
             receipt["result"] = "rolled_back_after_failure"
             save()
         except Exception as rollback_error:

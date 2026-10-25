@@ -57,7 +57,7 @@ verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；�
 
 `collection --data-root <root> --request -` 从 stdin 接受 JSON：`operation` 为 `list/add/remove/complete`。`add.items` 含 name/path/kind（file/url/paste）、可选 text/category/is_folder/size；`remove.ids` 移出清单；`complete.updates` 含 id/expected_revision/note_paths。返回 `entries`，每项含 id/input/created_at/revision/state/note_paths；字段 snake_case。写操作在单个事务内完成，修订不符返回 collection_changed 并全部回滚。
 
-每次1–100项，最多1000条；每段文字250000字符、总计1000000字符。输入类型与路径验证；本地位置去重不区分大小写。清单不产生可检索来源和 Agent 权限。SQLite 加表可回退，旧数据不重建；完整管理配对与持久任务未接入。Vault 笔记创建与清单回写分开，回写失败保留成果并提示。
+每次1–100项，最多1000条；每段文字250000字符、总计1000000字符。输入类型与路径验证；本地位置去重不区分大小写。清单不产生可检索来源和 Agent 权限。SQLite 加表可回退，旧数据不重建；完整管理配对未接入；提炼任务另表持久化。Vault 笔记创建与清单回写分开，回写失败保留成果并提示。
 
 收集接口不再接受 sample 或 demo=true。旧 Demo 字段仅为读取历史记录保留；普通列表不自动生成演示内容。笔记目标限制为 MensLink/ 下的 Markdown；旧开发演示目录不自动迁移或覆盖。
 
@@ -67,4 +67,18 @@ verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；�
 
 场景适配器嵌入固定合成正文摘要及预置响应；普通资料或已修改正文返回 scenario_not_matched，其他 provider 返回 model_not_connected。结构化接口为后续模型适配器保留，当前没有网络模型、费用或通用对话。
 
-插件在中栏审阅，应用前复核笔记正文摘要与清单 revision。分类经 Vault API 重命名库内笔记，再通过 collection.complete 更新路径；台账失败时尝试回退文件位置，回退失败报告保留位置。报告保存为新 Markdown，经相同清单接口登记；失败保留已写文件并报告，不伪装事务成功。没有跨 Vault 与 SQLite 的完整原子事务，也没有持久审阅队列。场景准备另见 [原型场景](../development/prototype-scenarios.md)。
+旧 `organization-host` 接口保留兼容，不再挂接跨页置顶审阅。当前产品使用下面的独立任务通道。场景准备见 [原型场景](../development/prototype-scenarios.md)。
+
+## 提炼任务管理通道
+
+`refinement --data-root <root> --request -` 从 stdin 接受 `list/create/save`。任务含 `id/revision/state/payload`；新建为 queued，save 带 id、expected_revision、state、payload。SQLite 在已有 p1-v1 中增建 refinement_tasks，不重建旧库。事务与乐观修订拒绝旧写入；取消终态不能复活，完成态仅可更新其批准记录。单任务 payload 最大400万字符，总计600万，最多200任务；上限错误不截断已有任务。
+
+此接口只承担本地开发管理，不在 MCP search/fetch/status 暴露。插件经 processing → CLI → SQLite 写入，插件不直接操作数据库。当前管理配对仍是后续工作。
+
+`refinement-host.js` 冻结用户明确选择的 Vault Markdown 路径、大小和修改时间；预检不读正文。排除隐藏／链接路径、草稿／报告／整理记录与大文件；每批最多500份、8 MiB，单份512 KiB。确认后逐文件读取，保存 SHA256、摘录和候选并检查点；关闭后未完成任务为暂停。全库覆盖与排除显式呈现，执行失败不生成“全库完成”。默认本地 provider 用原文与关键词，不发送网络请求；scenario 仍只匹配合成正文。
+
+分类确认按 Vault.process 乐观核对正文，在原文件属性写 menslink_category / menslink_tags。逐项写入意图及 after hash 先持久化，重开只认精确版本；部分失败保留已应用项并明确报错，不假称跨 SQLite 与 Vault 原子事务。普通报告先持久化确定目标及摘要，后新建 Markdown；重试仅认同一摘要，绝不覆盖人改文件。报告不重新加入收集清单。
+
+经验候选 ID、正文 version、source_sha256、report_sha256 与批准时间分开持久化；保存报告仍是 candidate。批准前重新读来源和报告，任一变化拒绝旧版本；候选仍不自动成为 Agent 可用记忆。编辑候选正文后须新建任务复核。
+
+自动草稿默认关闭；用户设置输入目录后监听 create/modify，稳定8秒后1–20份合批，每UTC日最多20个自动任务。仅处理之后变更，挂起路径随本地配置保存；按路径/mtime/size 去重，输出目录排除。仅本地模板处理，不自动移动、覆盖或批准；关闭宿主后不运行。没有常驻服务、远端模型或后台下载的声明。

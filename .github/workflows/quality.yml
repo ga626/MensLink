@@ -51,5 +51,7 @@ jobs:
         run: dotnet build MensLink.slnx --no-restore
       - name: Core contracts
         run: dotnet run --no-build --project tests/MensLink.Checks
+      - name: Refinement persistence and UI contracts
+        run: node --test tests/obsidian/refinement.test.js tests/obsidian/workflow.test.js
       - name: MCP protocol contracts
         run: dotnet run --no-build --project tests/MensLink.McpChecks

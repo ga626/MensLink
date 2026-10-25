@@ -340,6 +340,38 @@
     {
       "path": "tests/fixtures/scenarios/项目资料包/资料清单.csv",
       "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/RefinementContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/RefinementStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/refinement-host.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/refinement.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/refinement.css",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/refinement.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0007-refinement-tasks.md",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/prepare_refinement_scenarios.py",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

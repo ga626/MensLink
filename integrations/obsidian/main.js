@@ -52,6 +52,8 @@ module.exports = class MensLinkPreview extends Plugin {
     delete nodeRequire.cache[nodeRequire.resolve(flowPath)];
     this.Flow=nodeRequire(flowPath);
     const organizationPath=require("node:path").join(pluginRoot,"organization.js");delete nodeRequire.cache[nodeRequire.resolve(organizationPath)];this.Organization=nodeRequire(organizationPath);
+    for(const name of ["refinement-host.js","refinement.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
+    this.RefinementUI=nodeRequire(require("node:path").join(pluginRoot,"refinement.js"));
     this.organizationAction="classify";this.organizationReview=null;this.aiBusy=false;this.organizationError="";
     this.collectionReview=null;this.collectionFeedback="";
     this.collectionEntries=[];this.collectionListeners=new Set();this.collectionSelection=new Set();
@@ -67,16 +69,24 @@ module.exports = class MensLinkPreview extends Plugin {
     style.dataset.menslinkPrototype = "dev";
     style.textContent = nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot, "assistant.css"), "utf8");
     style.textContent += nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot, "collection.css"), "utf8");
+    style.textContent += nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot,"refinement.css"),"utf8");
     document.head.append(style);
     this.register(() => style.remove());
     this.config = await this.loadData() || {};
     const p=this.config?.collectionPrefs||{};
-    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:p.filter==="organized"?"organized":"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
+    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","refinement"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
+    this.Refinement=this.Host.refinement;
+    this.refinementContextPath=this.app.workspace.getActiveFile()?.path;
+    this.registerEvent(this.app.workspace.on("file-open",file=>{if(file?.extension==="md")this.refinementContextPath=file.path;}));
+    this.registerEvent(this.app.vault.on("create",file=>this.Refinement.changed(file)));
+    this.registerEvent(this.app.vault.on("modify",file=>this.Refinement.changed(file)));
+    void this.Refinement.init().catch(error=>{this.refinementLoadError=error.message;this.notifyCollection();});
     this.addSettingTab(new MensLinkSettings(this.app,this));
     this.registerView(VIEW, leaf => new PrototypeWorkbench(leaf, this));
     this.registerView(COLLECTION_VIEW, leaf => new CollectionView(leaf,this));
     this.addRibbonIcon("folder-input", "MensLink 开发版：打开收集仓库", () => void this.openCollection());
     this.addCommand({ id: "open-workbench", name: "整理资料到 Obsidian", callback: () => void this.openWorkbench() });
+    this.addCommand({id:"open-refinement",name:"打开提炼整理",callback:()=>void this.openRefinement()});
     this.addCommand({ id: "open-collection", name: "打开收集仓库", callback: () => void this.openCollection() });
     this.addCommand({ id: "open-assistant", name: "打开整理助手", callback: () => void this.beginCollect() });
   }
@@ -114,6 +124,7 @@ module.exports = class MensLinkPreview extends Plugin {
     }catch(error){this.collectionFeedback=error.message;throw error;}finally{r.saving=false;this.notifyCollection();}
   }
   openSettings(){this.app.setting.open();this.app.setting.openTabById(this.manifest.id);}
+  async openRefinement(){this.collectionPrefs.filter="refinement";this.saveCollectionPrefs();await this.openCollection();this.notifyCollection();}
   async requestOrganization(action){
     if(this.aiBusy||this.organizing||this.collectionReview||this.organizationReview)throw Error("请先完成或放弃当前预览。");
     const entries=this.collectionEntries.filter(x=>this.collectionSelection.has(x.id));this.aiBusy=true;this.organizationError="";this.updateStudio();

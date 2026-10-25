@@ -1,7 +1,8 @@
 "use strict";
 const labels={classify:"分类整理",experience:"提炼经验",summary:"生成摘要"};
 function element(doc,parent,tag,text,cls=""){const n=doc.createElement(tag);n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;}
-function renderAssistant(body,plugin){
+function renderAssistant(body,plugin){return plugin.RefinementUI.renderAssistant(body,plugin);}
+function renderLegacyAssistant(body,plugin){
  const doc=body.ownerDocument,e=(p,t,text,c)=>element(doc,p,t,text,c);
  const entries=plugin.collectionEntries.filter(x=>plugin.collectionSelection.has(x.id)&&x.state==="organized");
  e(body,"h3","AI 助手");e(body,"p","选择已整理的资料，再生成分类建议、经验报告或摘要。保存与分类前都由你确认。","mla-muted");

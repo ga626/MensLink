@@ -21,3 +21,5 @@
 完整插件仍需管理配对、用户编辑竞争与持久任务验收；PDF 要逐页定位；发布要同制品真实环境与远端摘要。设备暂缺可以记录待验，不能用 Windows Server CI 或模拟替代客户端兼容。
 
 收集清单改动：build 后执行 `node --test tests/obsidian/collection.test.js tests/obsidian/assistant.test.js tests/obsidian/selection.test.js`；验证跨进程保留、去重、修订/事务、权限分离和原件保留。冻结候选可通过 MENSLINK_SELECTION_CLI 指定同一 CLI。真实宿主另验中栏/侧栏、视图切换、生成与插件重开；截图不等于用户体验确认。
+
+提炼任务改动：build 后 `node --test tests/obsidian/refinement.test.js tests/obsidian/workflow.test.js`。覆盖真实 CLI/SQLite 乐观修订、状态终态、预检不读正文、逐文件恢复、取消后不发布、来源与报告人改、真实属性写回、报告幂等、逐条批准和自动草稿。冻结后通过 MENSLINK_SELECTION_CLI 指向同一候选 CLI；真实宿主另核对三页隔离、任务操作和原生报告。未跑全库私人资料、远端模型或付费接口。
