@@ -16,7 +16,7 @@ def main():
     args = parser.parse_args()
     work = ROOT / 'local/scenario-preparations' / datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     work.mkdir(parents=True)
-    receipt = {'result': 'preparing', 'commands': [], 'content': 'synthetic', 'uses': 'normal collection / preview / publish APIs'}
+    receipt = {'result': 'preparing', 'commands': [], 'content': 'synthetic', 'uses': 'normal collectItems / persistent queue APIs'}
     def save():
         (work / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     def evaluate(code):
@@ -51,10 +51,13 @@ def main():
               {'name': '每周资料整理想法', 'path': '用户粘贴/collection-workday-v1', 'kind': 'paste', 'text': '合成场景摘录：每周整理下载目录，先确认来源、正文覆盖和保存位置。分类不明确的内容先保留在收集箱。', 'category': '收集箱'}]
     before = evaluate("(async()=>{const p=app.plugins.plugins['menslink-dev'];if(p.collectionReview||p.organizationReview||p.aiBusy||p.prototypeState.busy)throw Error('Finish the active review first');await p.refreshCollection();return JSON.stringify({entries:p.collectionEntries.map(x=>({id:x.id,path:x.input.path,state:x.state,notes:x.note_paths}))});})()")
     receipt['before'] = before
-    data = json.dumps(items, ensure_ascii=False)
-    evaluate("(async()=>{const p=app.plugins.plugins['menslink-dev'];await p.Host.collectItems(" + data + ");return JSON.stringify({added:true});})()")
-    done_paths = json.dumps([str(materials / name) for name in done], ensure_ascii=False)
-    result = evaluate("(async()=>{const p=app.plugins.plugins['menslink-dev'];const paths=" + done_paths + ";for(const location of paths){const entry=p.collectionEntries.find(x=>x.input.path===location);if(entry.state==='organized')continue;await p.organizeCollected([entry]);await p.publishCollectionReview();}p.collectionPrefs.filter='pending';p.collectionSelection.clear();await p.beginCollect();await p.openCollection();p.notifyCollection();return JSON.stringify({source:p.config.sourceSha,pending:p.collectionEntries.filter(x=>x.state!=='organized').map(x=>({id:x.id,name:x.input.name})),organized:p.collectionEntries.filter(x=>x.state==='organized').map(x=>({id:x.id,name:x.input.name,notes:x.note_paths})),error:p.collectionError});})()")
+    # 长正文不放进 Obsidian CLI 参数，由宿主读取本机请求文件。
+    request_path = work / 'items.json'
+    request_path.write_text(json.dumps(items, ensure_ascii=False), encoding='utf-8')
+    location = json.dumps(str(request_path))
+    evaluate("(async()=>{const p=app.plugins.plugins['menslink-dev'];const items=JSON.parse(require('node:fs').readFileSync(" + location + ",'utf8'));await p.Host.collectItems(items);return JSON.stringify({added:true});})()")
+    evaluate("(async()=>{const p=app.plugins.plugins['menslink-dev'];await p.CollectionQueue.waitIdle();return JSON.stringify({settled:true});})()")
+    result = evaluate("(async()=>{const p=app.plugins.plugins['menslink-dev'];await p.refreshCollection();p.collectionPrefs.filter='pending';p.collectionSelection.clear();await p.beginCollect();await p.openCollection();p.notifyCollection();return JSON.stringify({source:p.config.sourceSha,pending:p.collectionEntries.filter(x=>p.CollectionQueue.state(x)==='legacy_pending'||['queued','running','paused','stopped'].includes(p.CollectionQueue.state(x))).map(x=>({id:x.id,name:x.input.name})),organized:p.collectionEntries.filter(x=>['completed','legacy_completed'].includes(p.CollectionQueue.state(x))).map(x=>({id:x.id,name:x.input.name,notes:x.note_paths})),failed:p.CollectionQueue.tasks.filter(x=>x.state==='failed').length,error:p.collectionError});})()")
     if result['source'] != config['sourceSha'] or result['error']:
         raise RuntimeError('Runtime or collection mismatch')
     receipt.update(result='prepared', runtime=result, materials_root=str(materials), source_files=[{'path': str(f), 'sha256': hashlib.sha256(f.read_bytes()).hexdigest()} for f in materials.rglob('*') if f.is_file()])

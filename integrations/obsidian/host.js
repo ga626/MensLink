@@ -36,6 +36,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     if (!relative.startsWith(ROOT+"/") || relative.includes("\\") || relative.split("/").some(x=>!x||x==="."||x==="..") || !relative.endsWith(".md")) throw Error("生成路径必须位于 MensLink 独立目录中。");
     const base=vault.adapter.getBasePath(), full=path.join(base,...relative.split("/"));
     for(let p=path.dirname(full);p!==base;p=path.dirname(p)){if(!p.startsWith(base+path.sep))throw Error("路径越界。");if(fs.existsSync(p)&&fs.lstatSync(p).isSymbolicLink())throw Error("MensLink 输出目录不能是链接。");}
+    if(fs.existsSync(full)&&fs.lstatSync(full).isSymbolicLink())throw Error("MensLink 输出文件不能是链接。");
     return relative;
   }
   async function ensureFolder(relative) {
@@ -57,6 +58,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     await app.workspace.revealLeaf(leaf);
     return file.path;
   }
+  const queue=require("./collection-queue").createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,openNote:relative=>{allowed.add(relative);return openNote(relative);}});
   async function publish(plans, options={}) {
     if(publishing)throw Error("上一批仍在生成，请稍候。");if(!Array.isArray(plans)||plans.length<1||plans.length>100)throw Error("每批请选择 1–100 项。");
     for(const p of plans){checked(p.target);if(typeof p.markdown!=="string"||p.markdown.length>1000000)throw Error("单份内容过大，请缩小范围。");}
@@ -79,19 +81,21 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
   return {
     ...require("./organization-host").createOrganizationHost(plugin,{TFile,checked,createNote,ensureFolder,processing}),
     refinement:require("./refinement-host").createRefinementHost(plugin,{TFile,processing,checked,ensureFolder}),
-    openNote,publish,
+    openNote,publish,queue,
     changed:()=>plugin.notifyCollection?.(),
     collection:request=>processing.collection(request),
     async collectItems(items){
       const inputs=items.map(x=>{const local=!x.kind;if(local)describePath(x.path);return {name:x.name,path:x.path,kind:x.kind||"file",text:x.text||null,category:x.category||"待整理",is_folder:!!x.isFolder,size:local&&!x.isFolder?fs.statSync(x.path).size:null};});
+      const before=await processing.collection({operation:"list"});
       const result=await processing.collection({operation:"add",items:inputs});
       if(plugin.collectionPrefs)plugin.collectionPrefs.filter="pending";plugin.collectionStatus="";
-      plugin.collectionFeedback=`已收集 ${items.length} 项，选择后点击“预览并整理”；保存位置为 MensLink/资料。`;
-      plugin.setCollection?.(result);await plugin.openCollection?.();return result;
+      const added=result.entries.filter(x=>!before.entries.some(old=>old.id===x.id));
+      plugin.collectionFeedback=`新增 ${added.length} 项，${items.length-added.length} 项已在仓库。${queue.paused?"队列已暂停，点击全部继续后开始。":"正在加入整理队列。"}`;
+      plugin.setCollection?.(result);await queue.start(added);await plugin.openCollection?.();return result;
     },
     async openCollectedNote(entry){for(const note of entry.note_paths||[]){checked(note);allowed.add(note);}if(!entry.note_paths?.length)throw Error("尚未生成整理笔记，请先选择整理。");return openNote(entry.note_paths[0]);},
     async openSource(entry){const x=entry.input;if(x.kind==="file"){const info=describePath(x.path);if(!info.isFolder&&!/\.(md|txt|pdf|png|jpe?g|gif|webp|mp3|wav|mp4|webm|csv|xlsx)$/i.test(info.path))throw Error("此类型不直接启动，请在资源管理器中打开。");const error=await require("electron").shell.openPath(info.path);if(error)throw Error("无法打开原件，请检查文件是否仍在原位置。");}else if(x.kind==="url"){const url=new URL(x.path);if(!["http:","https:"].includes(url.protocol))throw Error("链接不可用。");await require("electron").shell.openExternal(url.href);}else throw Error("粘贴文字没有独立原件，可整理后查看笔记。");},
-    cancelOperation(){picker.cancel();processing.cancel();},
+    cancelOperation(operation){picker.cancel();if(!["pick","collect"].includes(operation))processing.cancel();},
     async prepareItems(items){
       const local=items.filter(x=>!x.kind);
       if(!local.length)return {items:items.map(x=>({...x,collectionRefs:x.collectionId?[{id:x.collectionId,revision:x.collectionRevision}]:[]})),warnings:[],truncated:false};

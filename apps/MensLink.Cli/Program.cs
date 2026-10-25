@@ -25,7 +25,7 @@ try
         "init" or "status" or "serve" => ["--data-root"],
         "preview" => ["--data-root", "--root", "--file"],
         "prepare-selection" or "verify-selection" or "organization-proposal" => ["--request"],
-        "collection" or "refinement" => ["--data-root", "--request"],
+        "collection" or "refinement" or "collection-queue" => ["--data-root", "--request"],
         "import" => ["--data-root", "--manifest", "--allow-agent"],
         "search" => ["--data-root", "--query", "--max-chars"],
         "fetch" => ["--data-root", "--source-id", "--revision-id", "--chunk-id", "--max-chars"],
@@ -33,17 +33,18 @@ try
         _ => throw new ContractException("invalid_argument")
     };
     if (options.Keys.Any(key => !allowed.Contains(key))) throw new ContractException("invalid_argument");
-    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement")
+    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement" or "collection-queue")
     {
         // 请求只走 stdin，不在命令行或临时文件留下私人路径与正文。
         if (Required("--request") != "-") throw new ContractException("invalid_argument");
-        int requestLimit = command is "collection" or "organization-proposal" or "refinement" ? 6 * 1024 * 1024 : 128 * 1024;
+        int requestLimit = command is "collection" or "organization-proposal" or "refinement" or "collection-queue" ? 6 * 1024 * 1024 : 128 * 1024;
         var request = new char[requestLimit + 1];
         int count = 0, read;
         while (count < request.Length && (read = Console.In.Read(request, count, request.Length - count)) > 0) count += read;
         if (count > requestLimit) throw new ContractException("invalid_argument");
         string json = new(request, 0, count);
         if (command == "collection") Console.WriteLine(Wire.Serialize(new CollectionStore(Required("--data-root")).Execute(Wire.Parse<CollectionRequest>(json))));
+        else if (command == "collection-queue") Console.WriteLine(Wire.Serialize(new CollectionQueueStore(Required("--data-root")).Execute(Wire.Parse<CollectionQueueRequest>(json))));
         else if (command == "refinement") Console.WriteLine(Wire.Serialize(new RefinementStore(Required("--data-root")).Execute(Wire.Parse<RefinementRequest>(json))));
         else if (command == "organization-proposal") Console.WriteLine(Wire.Serialize(ScenarioOrganizationProvider.Propose(Wire.Parse<OrganizationRequest>(json))));
         else if (command == "prepare-selection") Console.WriteLine(Wire.Serialize(SelectionPreparation.Prepare(Wire.Parse<SelectionRequest>(json))));

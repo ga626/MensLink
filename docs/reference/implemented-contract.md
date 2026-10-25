@@ -27,7 +27,7 @@
 
 prepare 返回 `entries/warnings/truncated`，每项含 `name/path/preview/text/coverage/error/raw_hash/text_hash`。成功项含真实正文、LF 规范化 hash 与原始 hash；不支持格式或读取失败项明确缺正文，链接/凭据/程序目录不纳入。上限为 100 个输入、100 份结果、1000 个遍历项、8 层、每份 512 KiB、共 4 MiB；隐藏子项跳过，达到限制显示部分结果。请求最多 128 Ki 字符；插件处理超时 30 秒并支持取消，选择窗口启动超时 12 秒、最长等待 5 分钟。
 
-verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；变化返回 changed_since_preview，整批尚不写入。全部复核后由插件 Vault API 新建 Markdown；没有跨文件写入事务，后续写失败会报告已保留的文件。仅更新插件后可用，不等于持久队列、正式管理配对或数据库版本导入。
+verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；变化返回 changed_since_preview，整批尚不写入。全部复核后由插件 Vault API 新建 Markdown；没有跨文件写入事务，后续写失败会报告已保留的文件。收集持久队列通过下节独立管理接口实现；正式管理配对和数据库版本导入仍未接通。
 
 ## MCP 与内部读取
 
@@ -75,10 +75,24 @@ verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；�
 
 此接口只承担本地开发管理，不在 MCP search/fetch/status 暴露。插件经 processing → CLI → SQLite 写入，插件不直接操作数据库。当前管理配对仍是后续工作。
 
-`refinement-host.js` 冻结用户明确选择的 Vault Markdown 路径、大小和修改时间；预检不读正文。排除隐藏／链接路径、草稿／报告／整理记录与大文件；每批最多500份、8 MiB，单份512 KiB。确认后逐文件读取，保存 SHA256、摘录和候选并检查点；关闭后未完成任务为暂停。全库覆盖与排除显式呈现，执行失败不生成“全库完成”。默认本地 provider 用原文与关键词，不发送网络请求；scenario 仍只匹配合成正文。
+`refinement-host.js` 冻结用户明确选择的 Vault Markdown 路径、大小和修改时间；预检不读正文。排除隐藏／链接路径、草稿／报告／整理记录、收集任务说明与大文件；每批最多500份、8 MiB，单份512 KiB。确认后逐文件读取，保存 SHA256、摘录和候选并检查点；关闭后未完成任务为暂停。全库覆盖与排除显式呈现，执行失败不生成“全库完成”。默认本地 provider 用原文与关键词，不发送网络请求；scenario 仍只匹配合成正文。
 
 分类确认按 Vault.process 乐观核对正文，在原文件属性写 menslink_category / menslink_tags。逐项写入意图及 after hash 先持久化，重开只认精确版本；部分失败保留已应用项并明确报错，不假称跨 SQLite 与 Vault 原子事务。普通报告先持久化确定目标及摘要，后新建 Markdown；重试仅认同一摘要，绝不覆盖人改文件。报告不重新加入收集清单。
 
 经验候选 ID、正文 version、source_sha256、report_sha256 与批准时间分开持久化；保存报告仍是 candidate。批准前重新读来源和报告，任一变化拒绝旧版本；候选仍不自动成为 Agent 可用记忆。编辑候选正文后须新建任务复核。
 
 自动草稿默认关闭；用户设置输入目录后监听 create/modify，稳定8秒后1–20份合批，每UTC日最多20个自动任务。仅处理之后变更，挂起路径随本地配置保存；按路径/mtime/size 去重，输出目录排除。仅本地模板处理，不自动移动、覆盖或批准；关闭宿主后不运行。没有常驻服务、远端模型或后台下载的声明。
+
+## 下载式收集队列（开发合同）
+
+`collection-queue --data-root <root> --request -` 接受 `list/create/save/pause/remove`。返回 `tasks/paused`；任务为 `id/collection_id/revision/state/payload`。创建带 collection_id、state=queued 和 payload；保存带 id/expected_revision/state/payload。pause 带 paused 布尔值，持久化整个队列开关；remove 只接受终态任务并复核修订。最多1000次任务、单任务400万字符、总计600万字符，超出拒绝而不截断。新增 collection_jobs 与 meta 中暂停开关，兼容现有 p1-v1，提炼任务不混表；回退旧插件时旧功能数据保留，新队列不会被旧插件执行。
+
+状态：queued/running/paused/completed/failed/stopped。终态仅可补充同态元数据，不得恢复执行；重试或重新整理创建新 ID，payload.previous_job_id 关联前次并保留 attempt。CLI 负责持久化/CAS，插件负责受限执行；这不是常驻服务或面向外部 Agent 的管理授权接口。
+
+插件的“加入并整理”才授权读取明确选择的范围、创建任务并启动；旧 collection.add 仅登记来源，安装不自动执行旧清单。未完成队列重载后为 paused，用户继续才读取。全局暂停持久化并涵盖新任务，全部控制不受列表筛选影响；暂停／停止请求在读取后、复核后、创建前、检查点后复核。正在进行的单次 Vault 写入不可回滚；停止等待该写入结束，保留已有成果并终结本次任务，不强杀共享 CLI 或提炼处理。
+
+目录先在既有数量／字节／深度限制内冻结来源及原始 hash，再逐份复核、保存检查点；范围遗漏、空白或任何子项失败都不能把目录标为全部成功。仅有正文的 MD/TXT 或粘贴文字生成 collected_text Markdown；网页位置卡和未解析格式不计成功。新正文固定在 MensLink/收集/已整理，路径绑定 collection_id 与来源路径；写入意图及正文 hash 先持久化，新建或核对完全相同的既有文件，不覆盖人改成果。SQLite 与 Vault 非跨库原子事务，崩溃恢复仍用精确意图保证不重复生成。
+
+任务说明在 MensLink/收集/待整理 和 MensLink/收集/整理失败；带 collection_task 标识。更新用 Vault.process 验 hash，清理前检查 hash；人改说明保留并提示。说明投影写失败不改变实际处理结果，错误可在行内查看。成功仅在已有真实正文且清单回写后提交。历史 organized 不自动宣称满足新正文合同，UI 标记旧记录待核验。
+
+失败包含 code/path/reason/next/retry/detail/stage/at。位置／权限／编码／空白及磁盘问题需处理后重试；不支持格式、未接通网页和范围遗漏需转换或缩小范围后重新添加；未知／占用／超时最多3次有限尝试，不自动无限重试。重试保留旧尝试及已有文件，失败或停止任务仍可打开部分成果。删除任务记录不删除原件或正文。

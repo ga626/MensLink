@@ -372,6 +372,22 @@
     {
       "path": "scripts/prepare_refinement_scenarios.py",
       "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CollectionQueueContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CollectionQueueStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/collection-queue.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/collection-queue.test.js",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

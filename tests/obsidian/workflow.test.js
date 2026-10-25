@@ -32,13 +32,13 @@ test("空仓库不注入预置资料，粘贴来源保留用户输入并交给�
  fields[1].value="我明确粘贴的内容。";fields[1].events.input();
  await button(root,"加入整理清单").events.click();
  assert.equal(state.items.length,1);assert.equal(state.items[0].text,"我明确粘贴的内容。");
- await button(root,"加入收集仓库").events.click();
+ await button(root,"加入并整理").events.click();
  assert.equal(saved.length,1);assert.equal(saved[0].name,"我的整理资料");assert.equal(state.items.length,0);
 });
 
 test("设置仅为已实现的自动草稿提供配置，模型和Codex不伪造连接",()=>{
  const root=surface();let writes=0;renderSettings(root,{config:{},RefinementUI,Refinement:{autoSettings:()=>({enabled:false,folder:"",action:"experience",maxFiles:20})},saveData(){writes++;}});
- assert.match(text(root),/尚未接入模型/);assert.ok(text(root).includes("MensLink/资料"));
+ assert.match(text(root),/尚未接入模型/);assert.ok(text(root).includes("MensLink/收集/已整理"));
  assert.ok(button(root,"保存自动草稿设置"));assert.doesNotMatch(text(root),/连接成功|API Key/);
  assert.equal(writes,0);
 });

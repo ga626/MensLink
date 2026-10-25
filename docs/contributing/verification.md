@@ -23,3 +23,5 @@
 收集清单改动：build 后执行 `node --test tests/obsidian/collection.test.js tests/obsidian/assistant.test.js tests/obsidian/selection.test.js`；验证跨进程保留、去重、修订/事务、权限分离和原件保留。冻结候选可通过 MENSLINK_SELECTION_CLI 指定同一 CLI。真实宿主另验中栏/侧栏、视图切换、生成与插件重开；截图不等于用户体验确认。
 
 提炼任务改动：build 后 `node --test tests/obsidian/refinement.test.js tests/obsidian/workflow.test.js`。覆盖真实 CLI/SQLite 乐观修订、状态终态、预检不读正文、逐文件恢复、取消后不发布、来源与报告人改、真实属性写回、报告幂等、逐条批准和自动草稿。冻结后通过 MENSLINK_SELECTION_CLI 指向同一候选 CLI；真实宿主另核对三页隔离、任务操作和原生报告。未跑全库私人资料、远端模型或付费接口。
+
+收集队列改动：build 后 `node --test tests/obsidian/collection-queue.test.js tests/obsidian/selection.test.js tests/obsidian/refinement.test.js tests/obsidian/workflow.test.js`。核验正文成功标准、失败分级、目录部分完成、逐文件检查点、全部暂停持久化、读取中暂停／停止、重试新身份、意图恢复和人改保护。冻结后从同一候选 CLI 重跑；实际宿主另验四入口、行内详情、正常接口创建的合成场景、原生正文、重载保留。不得自动扫描私人库来充当测试。

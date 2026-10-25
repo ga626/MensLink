@@ -2,7 +2,7 @@
 (function (scope) {
   "use strict";
   const ROOT = "MensLink";
-  const createState = () => ({page: "import", source: "电脑资料", items: [], plans: [], results: [], step: 0, busy: false, url: "", title: "", text: "", feedback: "选择来源，加入收集仓库后再确认保存。"});
+  const createState = () => ({page: "import", source: "电脑资料", items: [], plans: [], results: [], step: 0, busy: false, url: "", title: "", text: "", feedback: "选择来源，加入后自动整理成 Obsidian 笔记。"});
   function safeName(value) {
     let name = String(value || "资料").replace(/\.(md|txt|pdf)$/i, "").replace(/[\\/:*?"<>|#^[\]\r\n]/g, "-").replace(/[. ]+$/g, "").trim().slice(0,90);
     return !name || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name) ? "资料-" + (name || "未命名") : name;
@@ -24,34 +24,34 @@
     const nav=e(root,"nav","mla-nav"), body=e(root,"main","mla-body"),feedback=e(root,"footer","mla-feedback",state.feedback);nav.setAttribute("aria-label","整理助手");feedback.setAttribute("role","status");feedback.setAttribute("aria-live","polite");
     function render(){
       if(disposed)return;host.changed?.();nav.replaceChildren();body.replaceChildren();
-      if(lastPage!==state.page){lastPage=state.page;state.feedback=state.page==="import"?"选择来源，加入收集仓库后再确认保存。":"建议在中栏预览，确认后才修改笔记。";feedback.textContent=state.feedback;}
+      if(lastPage!==state.page){lastPage=state.page;state.feedback=state.page==="import"?"选择来源，加入后自动整理成 Obsidian 笔记。":"建议在中栏预览，确认后才修改笔记。";feedback.textContent=state.feedback;}
       const active=state.page==="import"?"import":"ai";
       for(const[id,label]of[["import","收集资料"],["ai","AI 助手"]]){const b=button(nav,label,()=>{state.page=id;render();},active===id?"is-active":"");b.disabled=state.busy;b.setAttribute("aria-current",active===id?"page":"false");}
-      if(state.busy&&state.operation!=="publish"){notice(body,state.operation==="pick"?"请在选择窗口中操作":state.operation==="collect"?"正在保存收集清单":"正在读取本次选择",state.operation==="pick"?"可切换磁盘并多选。也可取消后直接拖入资料。":state.operation==="collect"?"保存后在中栏选择整理方式。":"正在读取所选范围，原件保持不动。");const cancel=button(body,"取消本次操作",()=>host.cancelOperation?.());cancel.disabled=false;}
+      if(state.busy&&state.operation!=="publish"){notice(body,state.operation==="pick"?"请在选择窗口中操作":state.operation==="collect"?"正在保存收集清单":"正在读取本次选择",state.operation==="pick"?"可切换磁盘并多选。也可取消后直接拖入资料。":state.operation==="collect"?"加入后在中栏查看进度、暂停、继续和失败原因。":"正在读取所选范围，原件保持不动。");if(state.operation!=="collect"){const cancel=button(body,"取消本次操作",()=>host.cancelOperation?.(state.operation));cancel.disabled=false;}}
       if(state.page==="import"){importPage();return;}
       if(options.plugin){renderAIStatus();return;}
       notice(body,"界面未加载","请重新打开整理助手。");
     }
     function merge(items){const seen=new Set(state.items.map(x=>x.path));for(const x of items)if(!seen.has(x.path)){state.items.push({...x,selected:true});seen.add(x.path);}state.step=0;render();say(`已选 ${state.items.length} 项，只取得位置和类型，尚未读取文件正文。`);}
-    async function pick(){if(!host.pickItems){say("电脑资料选择需要在 Obsidian 开发版中操作。");return;}state.busy=true;state.operation="pick";render();say("正在打开选择窗口。Ctrl/Shift 混选文件和文件夹，选完后返回这里预览。");try{const items=await host.pickItems();if(!disposed)merge(items);if(!items.length)say("未选择资料，可以重新选择或直接拖入。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
-    async function collect(){if(state.busy)return;const chosen=state.items.filter(x=>x.selected!==false);if(!chosen.length){say("请先选择至少一项资料。");return;}state.busy=true;state.operation="collect";render();try{await host.collectItems(chosen);state.items=[];say("已加入中栏收集仓库。选择条目后即可预览整理。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
+    async function pick(){if(!host.pickItems){say("电脑资料选择需要在 Obsidian 开发版中操作。");return;}state.busy=true;state.operation="pick";render();say("正在打开选择窗口。Ctrl/Shift 混选文件和文件夹，选完后返回这里加入队列。");try{const items=await host.pickItems();if(!disposed)merge(items);if(!items.length)say("未选择资料，可以重新选择或直接拖入。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
+    async function collect(){if(state.busy)return;const chosen=state.items.filter(x=>x.selected!==false);if(!chosen.length){say("请先选择至少一项资料。");return;}state.busy=true;state.operation="collect";render();try{await host.collectItems(chosen);state.items=[];say("已加入中栏整理队列，可查看进度和结果。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
     async function prepare(){const chosen=state.items.filter(x=>x.selected!==false);if(!chosen.length){say("请先选择至少一项资料。");return;}state.busy=true;state.operation="prepare";render();say("正在读取所选范围，原件不会改动…");try{const result=host.prepareItems?await host.prepareItems(chosen):{items:chosen,warnings:[],truncated:false};if(disposed)return;state.plans=plan(result.items);state.warnings=result.warnings||[];state.truncated=result.truncated;if(!state.plans.length){say("没有可整理的文件。"+(state.warnings[0]||"所选目录为空。"));return;}state.step=1;say("预览已准备好："+state.plans.length+" 份；请核对正文、目录及未读取项。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
     function importPage(){
       if(!host.collectItems){const flow=e(body,"ol","mla-steps");["选择资料","确认整理","在库中打开"].forEach((t,i)=>e(flow,"li",state.step===i?"is-current":"",t));}
       if(state.step===1){previewPage();return;}if(state.step===2){resultPage();return;}
-      if(host.collectItems)e(body,"p","mla-muted","加入后显示在中栏“待整理”。再预览、确认，保存到 MensLink/资料。");
+      if(host.collectItems)e(body,"p","mla-muted","加入后在中栏自动排队。完成的正文保存在 MensLink/收集/已整理。");
       tabs(body,["电脑资料","网页链接","粘贴文字"],state.source,v=>{state.source=v;render();});
       if(state.source==="电脑资料"){
-        const drop=e(body,"div","mla-drop");e(drop,"h3","","选择文件和文件夹");e(drop,"p","","可浏览 D 盘、E 盘，混合多选、跨目录追加。");const b=button(drop,state.operation==="pick"?"正在选择…":"浏览电脑资料",pick,"mod-cta");b.disabled=state.busy;e(drop,"p","mla-muted","也可从资源管理器拖入。加入仓库时只登记位置；选中整理时再读取内容。");
+        const drop=e(body,"div","mla-drop");e(drop,"h3","","选择文件和文件夹");e(drop,"p","","可浏览 D 盘、E 盘，混合多选、跨目录追加。");const b=button(drop,state.operation==="pick"?"正在选择…":"浏览电脑资料",pick,"mod-cta");b.disabled=state.busy;e(drop,"p","mla-muted","也可从资源管理器拖入。点击“加入并整理”后读取所选范围。原件保留原位。");
         drop.addEventListener("dragover",ev=>{ev.preventDefault();drop.classList.add("is-dragging");});drop.addEventListener("dragleave",()=>drop.classList.remove("is-dragging"));
         drop.addEventListener("drop",async ev=>{ev.preventDefault();drop.classList.remove("is-dragging");if(state.busy)return;try{if(!host.droppedItems)throw Error("请在 Obsidian 中拖入电脑资料。");merge(await host.droppedItems([...ev.dataTransfer.files]));}catch(err){say(err.message);}});
-      }else if(state.source==="网页链接"){input(body,"文章地址",state.url,v=>state.url=v);button(body,"加入整理清单",()=>{let u;try{u=new URL(state.url);}catch{say("请输入完整网页地址。");return;}if(!["http:","https:"].includes(u.protocol)){say("仅支持 http/https 地址。");return;}merge([{name:u.hostname+"的网页",path:u.href,kind:"url",category:"网页收藏"}]);});e(body,"p","mla-muted","当前只登记链接位置；网页正文提取尚未接通。");
+      }else if(state.source==="网页链接"){input(body,"文章地址",state.url,v=>state.url=v);button(body,"加入整理清单",()=>{let u;try{u=new URL(state.url);}catch{say("请输入完整网页地址。");return;}if(!["http:","https:"].includes(u.protocol)){say("仅支持 http/https 地址。");return;}merge([{name:u.hostname+"的网页",path:u.href,kind:"url",category:"网页收藏"}]);});e(body,"p","mla-muted","网页正文提取尚未接通，任务会显示原因。可先复制正文，使用“粘贴文字”整理。");
       }else{input(body,"标题",state.title,v=>state.title=v);input(body,"粘贴文字",state.text,v=>state.text=v,true);button(body,"加入整理清单",()=>{if(!state.title.trim()||!state.text.trim()){say("请填写标题与文字。");return;}const text=state.text;state.text="";merge([{name:state.title,path:"用户粘贴/"+crypto.randomUUID(),kind:"paste",text,category:"文字摘录"}]);});}
       if(options.plugin)button(body,"查看保存与连接状态",()=>options.plugin.openSettings(),"mla-link");
       e(body,"h3","mla-section-title",`待加入仓库 · ${state.items.length} 项`);
       if(!state.items.length)e(body,"p","mla-muted","选中的资料列在这里，不必区分文件和文件夹入口。");
-      for(const x of state.items){const l=e(body,"label","mla-selection"),c=e(l,"input","");c.type="checkbox";c.checked=x.selected;c.disabled=state.busy;c.addEventListener("change",()=>x.selected=c.checked);const t=e(l,"div","");e(t,"strong","",x.name);e(t,"small","",x.isFolder?"文件夹 · 下一步展开并预览":x.kind==="paste"?"用户粘贴文字":"已选位置 · 下一步读取支持的正文");e(t,"span","mla-path",x.path);}
-      const a=e(body,"div","mla-actions");button(a,host.collectItems?"加入收集仓库":"预览如何整理进 Obsidian",host.collectItems?collect:prepare,"mod-cta");if(state.items.length)button(a,"清空本次选择",()=>{state.items=[];render();});
+      for(const x of state.items){const l=e(body,"label","mla-selection"),c=e(l,"input","");c.type="checkbox";c.checked=x.selected;c.disabled=state.busy;c.addEventListener("change",()=>x.selected=c.checked);const t=e(l,"div","");e(t,"strong","",x.name);e(t,"small","",x.isFolder?"文件夹 · 加入后读取支持的正文":x.kind==="paste"?"用户粘贴文字":"已选位置 · 加入后读取正文");e(t,"span","mla-path",x.path);}
+      const a=e(body,"div","mla-actions");button(a,host.collectItems?"加入并整理":"预览如何整理进 Obsidian",host.collectItems?collect:prepare,"mod-cta");if(state.items.length)button(a,"清空本次选择",()=>{state.items=[];render();});
     }
     function previewPage(){
       if(state.truncated)notice(body,"本次只处理了部分范围","达到数量、层级或大小上限。下面只生成已预览文件，其余请分批整理。");
@@ -78,7 +78,7 @@
     button(actions,"查看连接状态",()=>options.plugin?.openSettings(),"mod-cta");
     button(actions,"回到收集仓库",()=>options.openCollection?.());
     }
-    render();return {state,prepare,render,dispose(){disposed=true;if(state.busy)host.cancelOperation?.();root.remove();}};
+    render();return {state,prepare,render,dispose(){disposed=true;if(state.busy)host.cancelOperation?.(state.operation);root.remove();}};
   }
   const api={mount,createState,plan,markdown,target,safeName,ROOT};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else scope.MensLinkPrototype=api;

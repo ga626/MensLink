@@ -25,7 +25,7 @@
 
 `scripts/check_repository.py` 审核受 Git 跟踪的公开文件；`scripts/check_project.py` 检查结构、链接、SDK 和依赖方向。`docs/adr/0003-lexical-boundaries.md` 记录跨块检索、中文输出预算及旧库增补合同。
 
-整理助手：`assistant.js` / `assistant.css` 提供选择与预览，`host.js` 对接 Vault 与原生视图，`picker.js` / `picker.ps1` 提供可取消的 Windows 文件 / 文件夹混选；`processing.js` 调用 CLI，`SelectionPreparation.cs` 集中处理限定范围发现、正文与生成前复核。范围见 `docs/user/frontend-prototype.md`，取舍见 ADR 0005。
+整理助手：`assistant.js` / `assistant.css` 提供来源选择与入队，`host.js` 对接 Vault 与原生视图，`picker.js` / `picker.ps1` 提供可取消的 Windows 文件 / 文件夹混选；`processing.js` 调用 CLI，`SelectionPreparation.cs` 集中处理限定范围发现、正文与生成前复核。范围见 `docs/user/frontend-prototype.md`，取舍见 ADR 0005。
 
 收集仓库：`collection.js` / `collection.css` 是中栏管理视图，`CollectionContracts.cs` 定义清单合同，`CollectionStore.cs` 集中事务持久化。`collection` CLI 通过 stdin 管理清单，插件不直写数据库；列表与可检索来源分离。见 ADR 0006。
 
@@ -33,4 +33,6 @@
 
 场景原型：`OrganizationContracts.cs` 定义建议合同；CLI 的 `ScenarioOrganizationProvider.cs` 只重放匹配合成正文的响应。`organization.js` 与 `organization-host.js` 负责正常 AI 入口、中栏审阅、范围复核与 Vault 应用。`tests/fixtures/scenarios/` 保存合成资料和响应；`scripts/prepare_scenarios.py` 通过正常接口准备待整理／已整理状态，不向产品加入演示按钮。
 
-独立提炼：`refinement.js` / `refinement.css` 提供第三主入口的任务、范围预检和同页审阅；`refinement-host.js` 连接 Vault、本地原文／场景提供方与耐久检查点。`RefinementContracts.cs` 和 `RefinementStore.cs` 定义管理状态与 SQLite CAS 持久化，CLI `refinement` 为唯一存储入口。`tests/obsidian/refinement.test.js` 覆盖真实 CLI、恢复、冲突、报告、批准和自动草稿。新成果不混入收集列表，原生笔记仍为阅读主体。
+独立提炼：`refinement.js` / `refinement.css` 提供独立主入口的任务、范围预检和同页审阅；`refinement-host.js` 连接 Vault、本地原文／场景提供方与耐久检查点。`RefinementContracts.cs` 和 `RefinementStore.cs` 定义管理状态与 SQLite CAS 持久化，CLI `refinement` 为唯一存储入口。`tests/obsidian/refinement.test.js` 覆盖真实 CLI、恢复、冲突、报告、批准和自动草稿。新成果不混入收集列表，原生笔记仍为阅读主体。
+
+下载式收集队列：`collection-queue.js` 处理逐文件检查点、单项／全部控制、失败分级及幂等正文发布；`CollectionQueueContracts.cs` / `CollectionQueueStore.cs` 提供独立 collection_jobs 表及全局暂停开关，CLI `collection-queue` 是唯一存储入口。`tests/obsidian/collection-queue.test.js` 验证真实 SQLite、正文成功、混合失败、暂停停止竞争、重载和人改保护；任务说明排除出提炼输入，旧清单不自动读取。
