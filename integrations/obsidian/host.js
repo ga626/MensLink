@@ -90,7 +90,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
       const result=await processing.collection({operation:"add",items:inputs});
       if(plugin.collectionPrefs)plugin.collectionPrefs.filter="pending";plugin.collectionStatus="";
       const added=result.entries.filter(x=>!before.entries.some(old=>old.id===x.id));
-      plugin.collectionFeedback=`新增 ${added.length} 项，${items.length-added.length} 项已在仓库。${queue.paused?"队列已暂停，点击全部继续后开始。":"正在加入整理队列。"}`;
+      plugin.collectionFeedback=`新增 ${added.length} 项，${items.length-added.length} 项已在仓库。`;
       plugin.setCollection?.(result);await queue.start(added);await plugin.openCollection?.();return result;
     },
     async openCollectedNote(entry){for(const note of entry.note_paths||[]){checked(note);allowed.add(note);}if(!entry.note_paths?.length)throw Error("尚未生成整理笔记，请先选择整理。");return openNote(entry.note_paths[0]);},

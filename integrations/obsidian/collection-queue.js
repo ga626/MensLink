@@ -25,7 +25,7 @@ function failure(code,path,detail,stage="读取正文"){
  return {code,path,reason,next,retry,detail:detail||code,stage,at:new Date().toISOString()};
 }
 function name(text){return String(text||"资料").replace(/\.(md|txt)$/i,"").replace(/[\\/:*?"<>|#^[\]\r\n]/g,"-").replace(/[. ]+$/g,"").slice(0,65)||"资料";}
-function body(input,text,rawHash){return ["---","menslink_kind: collected_text","source_origin: "+JSON.stringify(input.path),...(rawHash?["source_raw_sha256: "+rawHash]:[]),"agent_allowed: false","---","","# "+name(input.name),"",text,""].join("\n");}
+function body(input,text,rawHash){return ["---","menslink_kind: collected_text","source_origin: "+JSON.stringify(input.path),...(rawHash?["source_raw_sha256: "+rawHash]:[]),"agent_allowed: false","---","",...(/^#\s+\S/m.test(text)?[]:["# "+name(input.name),""]),text,""].join("\n");}
 function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,openNote}){
  const vault=plugin.app.vault;
  let tasks=[],paused=false,ready,closed=false,pumping=false,tail=Promise.resolve();
@@ -116,7 +116,7 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
    await interrupt(clone(t));return;
   }
   if(await interrupt(t))return;
-  if(p.failures.length){p.stage="整理失败；已生成的正文保留";t=await save(t,"failed");await projection(clone(t));return;}
+  if(p.failures.length){p.stage=p.outputs.length?"整理失败；已生成的正文保留":"整理失败；未生成正文";t=await save(t,"failed");await projection(clone(t));return;}
   // 先更新来源清单，再提交完成；重载恢复可核对同一组路径，避免重复笔记。
   const list=await processing.collection({operation:"list"}),entry=list.entries.find(x=>x.id===t.collection_id);
   if(!entry)throw Error("收集记录已被删除，保留已生成正文。");

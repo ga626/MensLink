@@ -34,6 +34,8 @@ test("正文才成功：MD/TXT与粘贴生成真实MD，空白/媒体/网页均�
  await s.host.start(entries);await s.host.waitIdle();
  assert.equal(s.host.tasks.filter(x=>x.state==="completed").length,2);assert.equal(s.host.tasks.filter(x=>x.state==="failed").length,3);assert.equal(s.notes().length,2);
  for(const p of s.notes())assert.match(await s.vault.read(s.files.get(p)),/collected_text/);
+ const markdown=s.host.latest(entries[0].id),body=await s.vault.read(s.files.get(markdown.payload.outputs[0].path));assert.equal((body.match(/^# /gm)||[]).length,1);assert.match(body,/# 原文\n\n保留完整中文与😀/);
+ for(const failed of s.host.tasks.filter(x=>x.state==="failed"))assert.equal(failed.payload.stage,"整理失败；未生成正文");
  assert.equal(fs.readFileSync(entries[0].input.path,"utf8"),"# 原文\n\n保留完整中文与😀");
  const web=s.host.latest(entries[4].id);assert.equal(s.host.canRetry(web),false);assert.match(web.payload.failures[0].next,/粘贴文字/);
  assert.equal(s.call("status").source_count,0);assert.equal([...s.files.keys()].filter(x=>x.includes("整理失败/")).length,3);
@@ -53,7 +55,7 @@ test("读取中暂停/停止阻止后续发布，不杀共享提炼进程；停�
 });
 test("目录部分成功不报全部成功；修复编码后重试复用既有成果",async t=>{
  const s=setup(t),folder=path.join(s.root,"一组资料");fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,"a.md"),"# 完整正文");fs.writeFileSync(path.join(folder,"b.txt"),Buffer.from([0xff,0xfe,0x11]));
- const entry=await s.add({name:"一组资料",path:folder,is_folder:true});await s.host.start([entry]);await s.host.waitIdle();const first=s.host.latest(entry.id);assert.equal(first.state,"failed");assert.equal(first.payload.outputs.length,1);assert.equal(s.host.canRetry(first),true);
+ const entry=await s.add({name:"一组资料",path:folder,is_folder:true});await s.host.start([entry]);await s.host.waitIdle();const first=s.host.latest(entry.id);assert.equal(first.state,"failed");assert.equal(first.payload.outputs.length,1);assert.equal(first.payload.stage,"整理失败；已生成的正文保留");assert.equal(s.host.canRetry(first),true);
  fs.writeFileSync(path.join(folder,"b.txt"),"修复后的正文");await s.host.start([entry]);await s.host.waitIdle();const second=s.host.latest(entry.id);assert.equal(second.state,"completed");assert.equal(s.notes().length,2);assert.equal(second.payload.attempt,2);assert.equal(second.payload.previous_job_id,first.id);
 });
 test("发布后中断可幂等恢复；人工修改的正文及任务说明均保留",async t=>{

@@ -65,7 +65,7 @@ function mount(container,plugin,setIcon){
   if(outputs.length)button(actions,s==="failed"||s==="stopped"?"已有成果":"打开笔记","file-text",()=>Q.open(outputs[0]));
   if(!expanded.has(x.id))return;
   const detail=el(r,"section","mlc-task-detail");detail.setAttribute("aria-label",x.input.name+"任务详情");
-  if(p){el(detail,"p","",`阶段：${p.stage} · 第 ${p.attempt} 次尝试`);el(detail,"p","mlc-muted","加入时间："+new Date(p.created_at).toLocaleString());}
+  if(p){const stage=s==="failed"?(outputs.length?"整理失败；已生成的正文保留":"整理失败；未生成正文"):p.stage;el(detail,"p","",`阶段：${stage} · 第 ${p.attempt} 次尝试`);el(detail,"p","mlc-muted","加入时间："+new Date(p.created_at).toLocaleString());}
   else el(detail,"p","mlc-muted",s==="legacy_completed"?"升级前的历史成果保留，未按本轮正文合同重新核验。":"旧待整理记录保留。点击开始后才读取来源。");
   for(const f of p?.failures||[]){const d=el(detail,"div","mlc-failure");el(d,"strong","",f.reason);el(d,"p","mlc-wrap","来源："+f.path);el(d,"p","mlc-muted",`${f.stage} · ${new Date(f.at).toLocaleString()}`);el(d,"p","",f.next);el(d,"p","mlc-muted",f.retry==="none"?"当前不能重试，请先转换资料或等待相应能力接入。":f.retry==="conditional"?"处理上述问题后，可以重试；会建立新次任务。":p.attempt>=3?"已达到有限重试上限，请人工排查。":"可有限重试，最多3次；会建立新次任务。");const log=el(d,"details");el(log,"summary","","诊断信息");el(log,"pre","mlc-log",f.detail);}
   for(const relative of outputs)button(detail,relative.replace("MensLink/收集/已整理/",""),"file-text",()=>Q.open(relative)).classList.add("mlc-output");

@@ -42,8 +42,8 @@
     {
       "name": "收集与提炼入口",
       "kind": "nav",
-      "description": "三个主入口并列；选中态同时使用 aria-pressed 和宿主强调反馈，窄栏换行。",
-      "html": "<nav class=\"ds-navigation\" aria-label=\"收集仓库\"><button type=\"button\" aria-pressed=\"false\">待整理</button><button type=\"button\" aria-pressed=\"false\">已整理</button><button type=\"button\" aria-pressed=\"true\">提炼整理</button></nav>",
+      "description": "四个主入口并列；选中态同时使用 aria-pressed 和宿主强调反馈，窄栏换行。",
+      "html": "<nav class=\"ds-navigation\" aria-label=\"整理进度\"><button type=\"button\" aria-pressed=\"false\">待整理</button><button type=\"button\" aria-pressed=\"false\">已整理</button><button type=\"button\" aria-pressed=\"false\">整理失败</button><button type=\"button\" aria-pressed=\"true\">提炼整理</button></nav>",
       "css": ".ds-navigation{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--background-modifier-border);font:13px/1.65 var(--font-interface)}.ds-navigation button{min-height:30px;padding:6px 10px;border:0;border-radius:4px;background:transparent;color:var(--text-muted);font:12px/1.6 var(--font-interface);box-shadow:none;cursor:pointer}.ds-navigation button:hover{background:var(--background-modifier-hover)}.ds-navigation button[aria-pressed=true]{background:var(--background-modifier-active-hover);color:var(--text-accent)}.ds-navigation button:focus-visible{outline:2px solid var(--interactive-accent);outline-offset:2px}"
     },
     {
@@ -62,10 +62,11 @@
     }
   ],
   "narrative": {
-    "northStar": "收集资料，确认整理，在 Obsidian 阅读成果",
-    "overview": "2026-10-25，Operate 模式。左侧保留原生文件树；中栏收集仓库完成管理、文本预览、确认保存与独立提炼任务；右栏整理助手发起收集，AI 页面只显示真实连接状态。成果在 Obsidian 原生笔记中阅读和编辑。\n\n当前是本地开发交互原型：收集、MD/TXT 预览、确认保存普通 Markdown、持久提炼任务、暂停恢复、报告保存及逐条经验批准为真实流程。默认本地原文与规则处理，不调用模型；网络模型、媒体、同步与 Codex 配对尚未接通。视觉继承宿主主题和字体。",
+    "northStar": "收集资料，查看整理进度，在 Obsidian 阅读成果",
+    "overview": "2026-10-25，Operate 模式。左侧保留原生文件树；中栏收集仓库展示自动入队的整理进度、行内详情、失败原因与独立提炼任务；右栏整理助手发起收集，AI 页面只显示真实连接状态。成果在 Obsidian 原生笔记中阅读和编辑。\n\n当前是本地开发交互原型：点“加入并整理”后自动排队，支持严格 UTF-8 MD/TXT 与粘贴文字生成真实正文 Markdown，以及全局和单项暂停、继续、停止。持久提炼任务独立预检、审阅、保存报告与逐条批准经验。默认本地原文与规则处理，不调用模型；网络模型、网页与媒体正文解析、同步及 Codex 配对尚未接通。视觉继承宿主主题和字体。",
     "keyCharacteristics": [
       "原生阅读与编辑",
+      "自动入队与真实进度",
       "收集与提炼任务分离",
       "同页审阅与逐条批准",
       "右栏双入口",
@@ -74,11 +75,12 @@
     "rules": [],
     "dos": [
       "保留 Obsidian 原生阅读与编辑。",
-      "在中栏完成预览与确认，保存前说明覆盖范围。",
+      "在中栏显示实际队列进度、行内失败原因与明确的全局／单项控制。",
       "对未接通能力显示明确状态，不制造替代结果。"
     ],
     "donts": [
       "不把设置项视为已建立连接。",
+      "不把位置登记、任务说明、空白或部分成果标成整理完成。",
       "不把 Agent 自测视为用户验收。"
     ]
   }
