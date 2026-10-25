@@ -182,7 +182,9 @@ def main():
         if set(check["enabled"]) - {PLUGIN} != set(identity["enabled"]) - {PLUGIN}:
             raise RuntimeError("Unexpected change in other enabled plugins")
         if legacy_review is not None:
-            value = evaluate("(async()=>{const id=await app.plugins.plugins['menslink-dev'].Refinement.importLegacy(" + json.dumps(legacy_review, ensure_ascii=False) + ");return JSON.stringify({id});})()")
+            # Obsidian 1.14.5 CLI 对长的带引号正文参数解析不可靠；仅传已保存的本机备份路径。
+            legacy_path = json.dumps(str(work / "legacy-review.json"))
+            value = evaluate("(async()=>{const review=JSON.parse(require('node:fs').readFileSync(" + legacy_path + ",'utf8'));const id=await app.plugins.plugins['menslink-dev'].Refinement.importLegacy(review);return JSON.stringify({id});})()")
             receipt["legacy_review_preserved"] = {"backup": "legacy-review.json", "task_id": value["id"]}
         obsidian("command", "id=menslink-dev:open-workbench")
         receipt.update(result="installed_and_opened", library_id=library, runtime=check)
@@ -203,7 +205,8 @@ def main():
             if was_enabled:
                 obsidian("plugin:enable", "id=" + PLUGIN)
                 if legacy_review is not None:
-                    evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];p.organizationReview=" + json.dumps(legacy_review, ensure_ascii=False) + ";p.notifyCollection();return JSON.stringify({restored:true});})()")
+                    legacy_path = json.dumps(str(work / "legacy-review.json"))
+                    evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];p.organizationReview=JSON.parse(require('node:fs').readFileSync(" + legacy_path + ",'utf8'));p.notifyCollection();return JSON.stringify({restored:true});})()")
             receipt["result"] = "rolled_back_after_failure"
             save()
         except Exception as rollback_error:
