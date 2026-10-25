@@ -46,7 +46,7 @@ python scripts/package_preview.py --label dev-vault-1
 python scripts/install_dev.py --candidate local/obsidian-preview/candidates/dev-vault-1 --obsidian-cli '<Obsidian.com 路径>' --vault '<实际库名称>'
 ```
 
-安装工具通过已安装 Obsidian CLI 读取真实 Vault/configDir，核验并复制冻结候选，准备独立空资料库，仅替换 `menslink-dev` 并启用、打开工作台；回执与备份在 `local/dev-installs/`。它不重启宿主、不改全局 Codex 配置。当前依赖本机项目 .NET runtime，尚不是面向普通用户的自包含安装器。升级通过 SQLite backup 一致保留开发清单和任务；若旧版有未保存提炼草稿，先备份并导入独立待审阅任务，失败回退时恢复旧草稿。用户操作见 [开发版怎么用](user/development-version.md)。
+安装工具通过已安装 Obsidian CLI 读取真实 Vault/configDir，核验并复制冻结候选，准备独立空资料库，仅替换 `menslink-dev` 并启用、打开工作台；回执与备份在 `local/dev-installs/`。它不重启宿主、不改全局 Codex 配置。当前依赖本机项目 .NET runtime，尚不是面向普通用户的自包含安装器。升级通过 SQLite backup 一致保留开发清单和任务；若旧版有未保存提炼草稿，先备份并导入独立待审阅任务，失败回退时恢复旧草稿。CLI 仅传备份路径，由宿主读取正文，避免长正文参数解析失败。安装失败与后续恢复分别保留回执，不将失败记录改成成功。用户操作见 [开发版怎么用](user/development-version.md)。
 
 Codex 目前是开发与测试执行者，负责代码、进程、插件和协议验证。作为产品使用方的 Codex 原生 MCP 接入仍未完成；SDK/命令行检查不代表 Desktop 已出现 MensLink 工具。进入该阶段再验证受支持的注册、宿主加载、授权与真实工具调用，并交代生效方式及撤回办法。
 
