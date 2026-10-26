@@ -67,3 +67,7 @@ test("已整理笔记快捷进入共享提炼创建器，显示设置收起到�
 test("队列通知不重建添加表单，保留未提交输入和光标",()=>{
  const {root,plugin,mounted,listeners}=collectionSurface();let mounts=0;plugin.Prototype={mount(container){mounts++;const input=container.ownerDocument.createElement("textarea");container.append(input);return{dispose(){}};}};plugin.collectionAdding=true;mounted.render();const field=nodes(root).find(n=>n.tag==="textarea");field.value="尚未加入的摘录";field.focus();for(const listener of listeners)listener();assert.equal(mounts,1);assert.equal(root.ownerDocument.activeElement,field);assert.equal(field.value,"尚未加入的摘录");
 });
+
+test("真实助手首次挂载同步通知父工作台时不会递归重建",()=>{
+ const {root,plugin,mounted,listeners}=collectionSurface();let notifications=0;plugin.Prototype=ui;plugin.Host={collectItems:async()=>{},changed(){notifications++;for(const listener of listeners)listener();}};plugin.collectionAdding=true;mounted.render();assert.equal(notifications,1);assert.match(text(root),/浏览电脑资料/);assert.equal(nodes(root).filter(n=>(n.className||'').includes('is-embedded')).length,1);
+});
