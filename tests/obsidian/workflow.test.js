@@ -115,7 +115,7 @@ function mainPlugin(){
  vm.runInNewContext(fs.readFileSync(require.resolve("../../integrations/obsidian/main"),"utf8"),sandbox);return new sandbox.module.exports();
 }
 test("打开整理助手创建独立右栏叶，重复打开复用；工作台同时保留中栏入口",async()=>{
- const p=mainPlugin(),leaves=[],calls=[];p.app={workspace:{getLeavesOfType:()=>leaves,getRightLeaf(split){assert.equal(split,true);const leaf={async setViewState(state){calls.push(state.type);leaves.push(this);}};return leaf;},async revealLeaf(leaf){assert.equal(leaf,leaves[0]);}}};
+ const p=mainPlugin(),leaves=[],calls=[];p.app={workspace:{getLeavesOfType:()=>leaves,getRightLeaf(split){assert.equal(split,false);const leaf={async setViewState(state){calls.push(state.type);leaves.push(this);}};return leaf;},async revealLeaf(leaf){assert.equal(leaf,leaves[0]);}}};
  p.beginCollect=()=>assert.fail("不能把打开整理助手重定向为添加资料");p.openCollection=async()=>calls.push("collection");
  await p.openAssistant();await p.openAssistant();assert.equal(leaves.length,1);assert.deepEqual(calls,["menslink-dev-workbench"]);
  await p.openWorkbench();assert.deepEqual(calls,["menslink-dev-workbench","collection"]);

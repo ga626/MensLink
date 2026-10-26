@@ -157,7 +157,7 @@ module.exports = class MensLinkPreview extends Plugin {
   async openWorkbench(){await this.openCollection();await this.openAssistant();}
   async openAssistant() {
     let leaf=this.app.workspace.getLeavesOfType(VIEW)[0];
-    if(!leaf){leaf=this.app.workspace.getRightLeaf(true);if(!leaf)throw Error("无法打开右侧整理助手，请展开 Obsidian 右侧栏后重试。");await leaf.setViewState({type:VIEW,active:true});}
+    if(!leaf){leaf=this.app.workspace.getRightLeaf(false);if(!leaf)throw Error("无法打开右侧整理助手，请展开 Obsidian 右侧栏后重试。");await leaf.setViewState({type:VIEW,active:true});}
     await this.app.workspace.revealLeaf(leaf);
   }
 
