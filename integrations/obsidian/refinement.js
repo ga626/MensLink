@@ -1,15 +1,15 @@
 "use strict";
 const {labels,states}=require("./refinement-host");
-const defaults=()=>({page:"tasks",filter:"review",action:"experience",provider:"local",scope:"folder",folder:"MensLink/资料",paths:[],query:"",title:"",rules:"项目复盘：复盘,教训,问题\n操作方法：步骤,教程,配置\n学习资料：学习,课程,知识",output:"MensLink/报告",preflight:null,error:"",feedback:"",busy:false,taskId:null,edits:null,approvals:[]});
+const defaults=()=>({page:"tasks",filter:"review",action:"experience",provider:"local",scope:"notes",folder:"MensLink/收集/已整理",paths:[],query:"",title:"",rules:"项目复盘：复盘,教训,问题\n操作方法：步骤,教程,配置\n学习资料：学习,课程,知识",output:"MensLink/报告",preflight:null,error:"",feedback:"",busy:false,taskId:null,edits:null,approvals:[]});
 function element(doc,parent,tag,text,cls=""){const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;}
 function render(parent,plugin){
   const doc=parent.ownerDocument,e=(p,t,text,c)=>element(doc,p,t,text,c),state=plugin.refinementUI||(plugin.refinementUI=defaults()),host=plugin.Refinement;
   const root=e(parent,"section",undefined,"mlr");
   const refresh=()=>plugin.notifyCollection();
-  function button(p,label,fn,primary=false,disabled=false){const b=e(p,"button",label,"mlc-button"+(primary?" mod-cta":""));b.type="button";b.disabled=state.busy||disabled;b.addEventListener("click",()=>{void act(fn);});return b;}
+  function button(p,label,fn,primary=false,disabled=false){const b=e(p,"button",label,"mlc-button"+(primary?" mod-cta":""));b.type="button";b.dataset.focus="refinement-"+label;b.disabled=state.busy||disabled;b.addEventListener("click",()=>{void act(fn);});return b;}
   async function act(fn){if(state.busy)return;state.busy=true;state.error="";refresh();try{await fn();}catch(err){state.error=err.message;}finally{state.busy=false;refresh();}}
-  function field(p,label,value,oninput,multi=false){const l=e(p,"label",undefined,"mlf-field");e(l,"span",label);const n=e(l,multi?"textarea":"input");n.value=value||"";n.disabled=state.busy;n.addEventListener("input",()=>oninput(n.value));return n;}
-  function choose(p,label,value,items,onchange){const l=e(p,"label",undefined,"mlf-field");e(l,"span",label);const s=e(l,"select");for(const[v,t]of items){const o=e(s,"option",t);o.value=v;}s.value=value;s.disabled=state.busy;s.addEventListener("change",()=>{onchange(s.value);refresh();});return s;}
+  function field(p,label,value,oninput,multi=false){const l=e(p,"label",undefined,"mlf-field");e(l,"span",label);const n=e(l,multi?"textarea":"input");n.dataset.focus="refinement-"+label;n.value=value||"";n.disabled=state.busy;n.addEventListener("input",()=>oninput(n.value));return n;}
+  function choose(p,label,value,items,onchange){const l=e(p,"label",undefined,"mlf-field");e(l,"span",label);const s=e(l,"select");s.dataset.focus="refinement-"+label;for(const[v,t]of items){const o=e(s,"option",t);o.value=v;}s.value=value;s.disabled=state.busy;s.addEventListener("change",()=>{onchange(s.value);refresh();});return s;}
   const note=(text,p=root)=>e(p,"p",text,"mlf-muted");
   if(state.error){const alert=e(root,"p",state.error,"mlf-error");alert.setAttribute("role","alert");}
   if(state.feedback){const feedback=e(root,"p",state.feedback,"mlr-feedback");feedback.setAttribute("role","status");}

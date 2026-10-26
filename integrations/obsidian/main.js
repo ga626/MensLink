@@ -142,23 +142,18 @@ module.exports = class MensLinkPreview extends Plugin {
   updateStudio(){const v=this.app.workspace.getLeavesOfType(VIEW)[0]?.view;if(v?.prototype)v.prototype.render();this.notifyCollection();}
   async openStudio(page="ai"){
     if(this.prototypeState.busy)throw Error("请等待当前操作完成。");
-    this.prototypeState.page="ai";await this.openAssistant();const v=this.app.workspace.getLeavesOfType(VIEW)[0].view;if(!v.prototype)await v.onOpen();v.prototype.render();
+    await this.openRefinement();
   }
   async openCollection(){
     let leaf=this.app.workspace.getLeavesOfType(COLLECTION_VIEW)[0];
     if(!leaf){leaf=this.app.workspace.getLeaf("tab");await leaf.setViewState({type:COLLECTION_VIEW,active:true});}
     await this.app.workspace.revealLeaf(leaf);
   }
-  async beginCollect(){if(this.prototypeState.busy)throw Error("请先完成当前操作。");if(this.prototypeState.step>0){this.prototypeState.items=[];this.prototypeState.plans=[];}Object.assign(this.prototypeState,{page:"import",step:0});await this.openAssistant();this.app.workspace.getLeavesOfType(VIEW)[0].view.prototype?.render();}
-  async openWorkbench(){await this.openCollection();await this.openAssistant();}
+  async beginCollect(){if(this.prototypeState.busy)throw Error("请先完成当前操作。");Object.assign(this.prototypeState,{page:"import",step:0});this.collectionAdding=true;await this.openCollection();this.notifyCollection();}
+  async beginRefinement(action="experience"){const state=this.refinementUI||(this.refinementUI=this.RefinementUI.defaults());Object.assign(state,{page:"new",action,scope:"selection",preflight:null,edits:null,error:"",feedback:""});this.collectionAdding=false;await this.openRefinement();}
+  async openWorkbench(){await this.openCollection();}
   async openAssistant(view = VIEW) {
-    let leaf = this.app.workspace.getLeavesOfType(view)[0];
-    if (!leaf) {
-      leaf = view === VIEW ? this.app.workspace.getRightLeaf(false) : this.app.workspace.getLeaf("tab");
-      if (!leaf) throw new Error("无法打开整理助手，请从命令面板重试。");
-      await leaf.setViewState({ type: view, active: true });
-    }
-    await this.app.workspace.revealLeaf(leaf);
+    await this.beginCollect();
   }
 
   onunload() {

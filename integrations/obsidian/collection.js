@@ -2,7 +2,8 @@
 // 中栏是下载式整理队列；阅读和编辑交给 Obsidian 原生笔记。
 function mount(container,plugin,setIcon){
  const doc=container.ownerDocument,prefs=plugin.collectionPrefs,selected=plugin.collectionSelection,Q=plugin.CollectionQueue;
- let disposed=false,query="",feedback="",confirmAll=false,actionBusy=false;
+ const ui=plugin.collectionUI||(plugin.collectionUI={query:"",scroll:{}});
+ let disposed=false,query=ui.query,feedback="",confirmAll=false,actionBusy=false,adding=null,addingHolder=null,viewOpen=false;
  const expanded=new Set(),deleting=new Set(),root=doc.createElement("div");root.className="mlc";container.replaceChildren(root);
  function el(p,t,c,text){const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;}
  function button(p,label,icon,fn,disabled=false){const b=el(p,"button","mlc-button");b.type="button";b.disabled=disabled;b.dataset.focus=label+"-"+(p.closest("[data-id]")?.dataset.id||"global");if(icon){const i=el(b,"span","mlc-icon");i.setAttribute("aria-hidden","true");setIcon(i,icon);}el(b,"span","",label);b.addEventListener("click",()=>Promise.resolve().then(fn).catch(e=>{feedback=e.message;render();}));return b;}
@@ -16,22 +17,26 @@ function mount(container,plugin,setIcon){
  function size(value){prefs.size=Math.min(240,Math.max(120,value));root.style.setProperty("--mlc-item-size",prefs.size+"px");save();}
  root.addEventListener("wheel",event=>{if(!event.ctrlKey||prefs.layout!=="grid")return;event.preventDefault();size(prefs.size+(event.deltaY<0?12:-12));const slider=root.querySelector('input[type="range"]');if(slider)slider.value=prefs.size;},{passive:false});
  function entries(){return plugin.collectionEntries.filter(x=>category(x)===prefs.filter&&(!query||(x.input.name+" "+x.input.path).toLocaleLowerCase().includes(query.toLocaleLowerCase()))).sort((a,b)=>prefs.sort==="name"?a.input.name.localeCompare(b.input.name,"zh-CN"):prefs.sort==="type"?type(a).localeCompare(type(b)):b.created_at.localeCompare(a.created_at));}
- async function startAll(){await Q.all("resume");await Q.start(plugin.collectionEntries.filter(x=>Q.state(x)==="legacy_pending"));}
- function render(){if(disposed)return;const scroll=root.querySelector(".mlc-content")?.scrollTop||0,focused=root.contains(doc.activeElement)?doc.activeElement.dataset.focus:null;root.replaceChildren();root.style.setProperty("--mlc-item-size",prefs.size+"px");
+ async function startAll(){await Q.all("resume");}
+ function render(){if(disposed)return;if(plugin.collectionAdding&&adding&&root.contains(addingHolder))return;const previous=root.querySelector(".mlc-content");if(previous)ui.scroll[previous.dataset.page]=previous.scrollTop;const scroll=ui.scroll[prefs.filter]||0,activeElement=root.contains(doc.activeElement)?doc.activeElement:null,focused=activeElement?{key:activeElement.dataset.focus,start:activeElement.selectionStart,end:activeElement.selectionEnd}:null;root.replaceChildren();root.style.setProperty("--mlc-item-size",prefs.size+"px");
   const all=plugin.collectionEntries,visible=entries();
-  const header=el(root,"header","mlc-header"),heading=el(header,"div");el(heading,"h1","","收集仓库");el(heading,"p","mlc-muted","收集后整理成笔记，在 Obsidian 中阅读。");button(header,"添加资料","plus",()=>plugin.beginCollect()).classList.add("mod-cta");
+  const header=el(root,"header","mlc-header"),heading=el(header,"div");el(heading,"h1","","MensLink");el(heading,"p","mlc-muted","收集资料，整理成笔记，再从笔记中提炼。");button(header,"添加资料","plus",()=>plugin.beginCollect(),!!plugin.prototypeState.busy).classList.add("mod-cta");
+  if(plugin.collectionAdding){const content=el(root,"main","mlc-content mlc-add");content.dataset.page="add";const heading=el(content,"div","mlr-heading");el(heading,"h2","","添加资料");button(heading,"返回列表","arrow-left",()=>{plugin.collectionAdding=false;render();},!!plugin.prototypeState.busy);if(!adding){addingHolder=doc.createElement("div");adding=plugin.Prototype.mount(addingHolder,{state:plugin.prototypeState,host:plugin.Host,plugin,embedded:true,onCollected:()=>{plugin.collectionAdding=false;prefs.filter="pending";save();render();}});}content.append(addingHolder);return;}
+  if(adding){adding.dispose();adding=null;addingHolder=null;}
   const tabs=el(root,"nav","mlc-filters");tabs.setAttribute("aria-label","整理进度");for(const[v,t]of[["pending","待整理"],["organized","已整理"],["failed","整理失败"],["refinement","提炼整理"]]){const count=v==="refinement"?plugin.Refinement.tasks.filter(x=>x.state==="review").length:all.filter(x=>category(x)===v).length;const b=button(tabs,t+" "+count,null,()=>{prefs.filter=v;selected.clear();save();render();});b.setAttribute("aria-pressed",String(prefs.filter===v));}
-  if(prefs.filter==="refinement"){const content=el(root,"main","mlc-content");plugin.RefinementUI.render(content,plugin);content.scrollTop=scroll;return;}
-  const queueBar=el(root,"div","mlc-queue-controls"),n=active().length,waiting=all.filter(x=>Q.state(x)==="legacy_pending").length;
-  button(queueBar,"全部继续"+(n+waiting?" ("+(n+waiting)+")":""),"play",()=>act(startAll),actionBusy||!n&&!waiting&&!Q.paused);
+  if(prefs.filter==="refinement"){const content=el(root,"main","mlc-content");content.dataset.page=prefs.filter;plugin.RefinementUI.render(content,plugin);content.scrollTop=scroll;restoreFocus(focused);return;}
+  if(prefs.filter==="pending"){const queueBar=el(root,"div","mlc-queue-controls"),n=active().length;
+  button(queueBar,"全部继续"+(n?" ("+n+")":""),"play",()=>act(startAll),actionBusy||!n&&!Q.paused);
   button(queueBar,"全部暂停"+(n?" ("+n+")":""),"pause",()=>act(()=>Q.all("pause")),actionBusy||Q.paused);
   button(queueBar,"全部停止"+(n?" ("+n+")":""),"square",()=>{confirmAll=true;render();},actionBusy||!n);
-  el(queueBar,"span","mlc-queue-status",Q.paused?"队列已暂停 · 新加入的资料也会等待":"新加入的资料自动整理");
+  el(queueBar,"span","mlc-queue-status",Q.paused?"队列已暂停 · 新加入的资料也会等待":"作用于收集队列 · 旧记录需选择后开始");
   if(confirmAll){const c=el(root,"div","mlc-confirm");el(c,"span","",`停止整个队列的 ${n} 个任务？已有笔记保留，再整理会创建新次任务。`);button(c,"确认全部停止",null,()=>act(async()=>{await Q.all("stop");confirmAll=false;}),actionBusy);button(c,"返回",null,()=>{confirmAll=false;render();});}
-  const controls=el(root,"div","mlc-controls"),search=el(controls,"input","mlc-search");search.type="search";search.placeholder="搜索当前列表";search.setAttribute("aria-label","搜索当前列表");search.dataset.focus="search";search.value=query;search.addEventListener("input",()=>{query=search.value;selected.clear();render();});
-  choose(controls,"排序",[["time","最近收集"],["name","名称"],["type","类型"]],"sort");choose(controls,"分组",[["none","不分组"],["type","按类型"],["source","按来源"]],"group");
-  const views=el(controls,"div","mlc-views");for(const[v,t,i]of[["list","列表","list"],["grid","图标","layout-grid"]]){const b=button(views,t,i,()=>{prefs.layout=v;save();render();});b.setAttribute("aria-pressed",String(prefs.layout===v));}
-  if(prefs.layout==="grid"){const l=el(controls,"label","mlc-control");el(l,"span","","大小");const s=el(l,"input");s.type="range";s.min=120;s.max=240;s.value=prefs.size;s.setAttribute("aria-label","图标大小，也可 Ctrl 加滚轮");s.addEventListener("input",()=>size(+s.value));}
+  }
+  const controls=el(root,"div","mlc-controls"),search=el(controls,"input","mlc-search");search.type="search";search.placeholder="搜索当前列表";search.setAttribute("aria-label","搜索当前列表");search.dataset.focus="search";search.value=query;search.addEventListener("input",()=>{query=search.value;ui.query=query;selected.clear();render();});
+  const menu=el(controls,"details","mlc-view-menu");menu.open=viewOpen;el(menu,"summary","","视图");menu.addEventListener("toggle",()=>viewOpen=menu.open);const options=el(menu,"div","mlc-view-options");
+  choose(options,"排序",[["time","最近收集"],["name","名称"],["type","类型"]],"sort");choose(options,"分组",[["none","不分组"],["type","按类型"],["source","按来源"]],"group");
+  const views=el(options,"div","mlc-views");for(const[v,t,i]of[["list","列表","list"],["grid","图标","layout-grid"]]){const b=button(views,t,i,()=>{prefs.layout=v;save();render();});b.setAttribute("aria-pressed",String(prefs.layout===v));}
+  if(prefs.layout==="grid"){const l=el(options,"label","mlc-control");el(l,"span","","大小");const s=el(l,"input");s.type="range";s.min=120;s.max=240;s.value=prefs.size;s.setAttribute("aria-label","图标大小，也可 Ctrl 加滚轮");s.addEventListener("input",()=>size(+s.value));}
   const selection=el(root,"div","mlc-selection"),label=el(selection,"label","mlc-check"),check=el(label,"input");check.type="checkbox";check.disabled=actionBusy||!visible.length;check.checked=visible.length>0&&visible.every(x=>selected.has(x.id));check.indeterminate=!check.checked&&visible.some(x=>selected.has(x.id));check.setAttribute("aria-label","全选当前列表，最多100项");el(label,"span","",selected.size?`已选 ${selected.size} 项`:`${visible.length} 项`);check.addEventListener("change",()=>{selected.clear();if(check.checked)visible.slice(0,100).forEach(x=>selected.add(x.id));render();});
   const chosen=all.filter(x=>selected.has(x.id));
   if(chosen.length&&prefs.filter==="pending"){
@@ -40,13 +45,16 @@ function mount(container,plugin,setIcon){
    button(selection,"暂停所选","pause",()=>act(async()=>{for(const x of pausable)await Q.control(Q.latest(x.id).id,"pause");}),actionBusy||!pausable.length);
   }
   if(chosen.length&&prefs.filter==="failed")button(selection,"重试所选","rotate-ccw",()=>act(()=>Q.start(chosen)),actionBusy||chosen.some(x=>!Q.canRetry(Q.latest(x.id))));
+  if(chosen.length&&prefs.filter==="organized")for(const[action,label]of[["classify","分类"],["summary","汇总"],["experience","提炼经验"]])button(selection,label,null,()=>plugin.beginRefinement(action),actionBusy);
   const content=el(root,"main","mlc-content");
+  content.dataset.page=prefs.filter;
   if(plugin.collectionError||plugin.collectionQueueError){const n=el(content,"div","mlc-confirm");n.setAttribute("role","alert");el(n,"span","",plugin.collectionQueueError||plugin.collectionError);button(n,"重新读取",null,async()=>{await plugin.refreshCollection();});}
   const groups=new Map();for(const x of visible){const g=prefs.group==="type"?type(x):prefs.group==="source"?source(x):"";if(!groups.has(g))groups.set(g,[]);groups.get(g).push(x);}for(const[g,items]of groups){if(g)el(content,"h2","mlc-group",g+" · "+items.length);const list=el(content,"div","mlc-items is-"+prefs.layout);for(const x of items)row(list,x);}
-  if(!visible.length){const empty=el(content,"div","mlc-empty");el(empty,"h2","",plugin.collectionLoading?"正在读取…":query?"没有符合条件的项目":prefs.filter==="pending"?"没有待整理任务":prefs.filter==="failed"?"没有整理失败的任务":"整理好的笔记会出现在这里");el(empty,"p","mlc-muted",prefs.filter==="pending"?"从右侧收集资料，加入后自动排队。":prefs.filter==="failed"?"遇到问题时，这里显示失败原因和处理方法。":"整理完成后，点击“打开笔记”用 Obsidian 阅读正文。");}
+  if(!visible.length){const empty=el(content,"div","mlc-empty");el(empty,"h2","",plugin.collectionLoading?"正在读取…":query?"没有符合条件的项目":prefs.filter==="pending"?"没有待整理任务":prefs.filter==="failed"?"没有整理失败的任务":"整理好的笔记会出现在这里");el(empty,"p","mlc-muted",prefs.filter==="pending"?"点击上方“添加资料”，加入后自动排队。":prefs.filter==="failed"?"遇到问题时，这里显示失败原因和处理方法。":"整理完成后，点击“打开笔记”用 Obsidian 阅读正文。");}
   const footer=el(root,"footer","mlc-footer");footer.setAttribute("role","status");footer.textContent=feedback||plugin.collectionFeedback||"正文：MensLink/收集/已整理 · 任务说明：待整理／整理失败 · 原件保留原位";
-  content.scrollTop=scroll;if(focused){const next=[...root.querySelectorAll("[data-focus]")].find(x=>x.dataset.focus===focused);next?.focus({preventScroll:true});}
+  content.scrollTop=scroll;restoreFocus(focused);
  }
+ function restoreFocus(focused){if(focused?.key){const next=[...root.querySelectorAll("[data-focus]")].find(x=>x.dataset.focus===focused.key);next?.focus({preventScroll:true});if(typeof focused.start==="number")next?.setSelectionRange?.(focused.start,focused.end);}}
  function row(parent,x){const job=Q.latest(x.id),s=Q.state(x),p=job?.payload,r=el(parent,"article","mlc-item"+(selected.has(x.id)?" is-selected":""));r.dataset.id=x.id;
   const line=el(r,"div","mlc-task-line"),label=el(line,"label","mlc-item-select"),c=el(label,"input");c.type="checkbox";c.checked=selected.has(x.id);c.disabled=actionBusy;c.setAttribute("aria-label","选择 "+x.input.name);c.addEventListener("change",()=>{if(c.checked&&selected.size>=100)feedback="每批最多选择100项。";else if(c.checked)selected.add(x.id);else selected.delete(x.id);render();});
   const i=el(label,"span","mlc-file-icon");setIcon(i,x.input.is_folder?"folder":x.input.kind==="url"?"link":"file-text");
@@ -59,7 +67,6 @@ function mount(container,plugin,setIcon){
   if(s==="legacy_pending"||s==="stopped")button(actions,s==="stopped"?"重新整理":"开始整理","play",()=>act(()=>Q.start([x])),actionBusy);
   if(["queued","running"].includes(s))button(actions,"暂停","pause",()=>act(()=>Q.control(job.id,"pause")),actionBusy);
   if(s==="paused")button(actions,"继续","play",()=>act(()=>Q.control(job.id,"resume")),actionBusy||Q.paused);
-  if(job&&!['completed','failed','stopped'].includes(s))button(actions,"停止","square",()=>act(()=>Q.control(job.id,"stop")),actionBusy);
   if(s==="failed")button(actions,Q.canRetry(job)?"重试":"查看原因",Q.canRetry(job)?"rotate-ccw":"info",()=>Q.canRetry(job)?act(()=>Q.start([x])):(expanded.add(x.id),render()),actionBusy);
   const outputs=p?.outputs?.map(v=>v.path)||x.note_paths||[];
   if(outputs.length)button(actions,s==="failed"||s==="stopped"?"已有成果":"打开笔记","file-text",()=>Q.open(outputs[0]));
@@ -70,10 +77,10 @@ function mount(container,plugin,setIcon){
   for(const f of p?.failures||[]){const d=el(detail,"div","mlc-failure");el(d,"strong","",f.reason);el(d,"p","mlc-wrap","来源："+f.path);el(d,"p","mlc-muted",`${f.stage} · ${new Date(f.at).toLocaleString()}`);el(d,"p","",f.next);el(d,"p","mlc-muted",f.retry==="none"?"当前不能重试，请先转换资料或等待相应能力接入。":f.retry==="conditional"?"处理上述问题后，可以重试；会建立新次任务。":p.attempt>=3?"已达到有限重试上限，请人工排查。":"可有限重试，最多3次；会建立新次任务。");const log=el(d,"details");el(log,"summary","","诊断信息");el(log,"pre","mlc-log",f.detail);}
   for(const relative of outputs)button(detail,relative.replace("MensLink/收集/已整理/",""),"file-text",()=>Q.open(relative)).classList.add("mlc-output");
   if(p?.projection_warning)el(detail,"p","mlc-muted",p.projection_warning);
-  const more=el(detail,"div","mlc-row-actions");if(["file","url"].includes(x.input.kind))button(more,"打开原件","external-link",()=>plugin.Host.openSource(x));
+  const more=el(detail,"div","mlc-row-actions");if(job&&!['completed','failed','stopped'].includes(s))button(more,"停止任务","square",()=>act(()=>Q.control(job.id,"stop")),actionBusy);if(["file","url"].includes(x.input.kind))button(more,"打开原件","external-link",()=>plugin.Host.openSource(x));
   if(["completed","failed","stopped","legacy_completed"].includes(s))button(more,"删除任务记录","trash-2",()=>{deleting.add(x.id);render();},actionBusy);
   if(deleting.has(x.id)){const confirm=el(detail,"div","mlc-confirm");el(confirm,"span","","只删除任务记录，原件和笔记保留。确定删除？");button(confirm,"确认删除",null,()=>act(async()=>{await Q.forget(x);deleting.delete(x.id);selected.delete(x.id);}),actionBusy);button(confirm,"保留记录",null,()=>{deleting.delete(x.id);render();});}
  }
- const listener=()=>render();plugin.collectionListeners.add(listener);render();return{render,dispose(){disposed=true;plugin.collectionListeners.delete(listener);root.remove();}};
+ const listener=()=>render();plugin.collectionListeners.add(listener);render();return{render,dispose(){disposed=true;adding?.dispose();plugin.collectionListeners.delete(listener);root.remove();}};
 }
 module.exports={mount};

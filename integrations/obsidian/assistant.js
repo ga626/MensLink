@@ -12,21 +12,20 @@
   function markdown(p) {return ["---","menslink_channel: dev","menslink_kind: "+(p.preview?"imported_text":"metadata_or_user_text"),"source_origin: "+JSON.stringify(p.path),...(p.raw_hash?["source_raw_sha256: "+p.raw_hash]:[]),"coverage: "+JSON.stringify(p.coverage),"agent_allowed: false","tags: [menslink-dev]","---","","# "+safeName(p.title),"","> 开发版 · "+(p.preview?"已读取原文件正文，确认生成前复核了文件变化":p.kind==="paste"?"用户主动粘贴的文字":"仅登记来源位置，尚无正文"),"","## 来源与整理","","原始位置见上方 source_origin 属性。原件保持原位。","","- 初始归档目录："+safeName(p.category),"- 覆盖："+p.coverage,"- Agent 使用：仅本地","","## 正文或摘录","",p.text || "尚无正文，不能据此总结原件内容。","","## 我的笔记","","在 Obsidian 中直接编辑这一节，写下你的理解。插件不会自动覆盖已有笔记。",""].join("\n");}
   function mount(container,options={}) {
     const doc=container.ownerDocument, state=options.state || createState(), host=options.host || {}; let disposed=false;let lastPage=null;
-    const root=doc.createElement("div");root.className="mla";container.replaceChildren(root);
+    const root=doc.createElement("div");root.className="mla"+(options.embedded?" is-embedded":"");container.replaceChildren(root);
     const e=(p,t,c,text)=>{const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;};
     function say(text){state.feedback=text;if(!disposed)feedback.textContent=text;}
     function button(p,text,fn,cls=""){const b=e(p,"button","mla-button "+cls,text);b.type="button";b.disabled=state.busy;b.addEventListener("click",()=>Promise.resolve().then(fn).catch(err=>say(err.message || "操作未完成，请重试。")));return b;}
     function input(p,label,value,fn,multi=false){const l=e(p,"label","mla-field");e(l,"span","",label);const n=e(l,multi?"textarea":"input","");n.value=value;n.addEventListener("input",()=>fn(n.value));return n;}
     function notice(p,title,text){const n=e(p,"div","mla-notice");e(n,"strong","",title);e(n,"p","",text);return n;}
     function tabs(p,values,current,fn){const bar=e(p,"div","mla-tabs");values.forEach(v=>{const b=button(bar,v,()=>fn(v),v===current?"is-active":"");b.setAttribute("aria-pressed",String(v===current));});}
-    const header=e(root,"header","mla-header"), title=e(header,"div","");e(title,"h2","","MensLink 整理助手");e(title,"p","","把资料整理进 Obsidian，回到笔记里使用。");e(header,"span","mla-dev","交互原型");
-    const links=e(root,"div","mla-actions mla-shortcuts");button(links,"打开收集仓库",()=>options.openCollection?.());button(links,"设置",()=>options.plugin?.openSettings());
+    if(!options.embedded){const header=e(root,"header","mla-header"), title=e(header,"div","");e(title,"h2","","MensLink 整理助手");e(title,"p","","把资料整理进 Obsidian，回到笔记里使用。");e(header,"span","mla-dev","开发版");const links=e(root,"div","mla-actions mla-shortcuts");button(links,"打开收集仓库",()=>options.openCollection?.());button(links,"设置",()=>options.plugin?.openSettings());}
     const nav=e(root,"nav","mla-nav"), body=e(root,"main","mla-body"),feedback=e(root,"footer","mla-feedback",state.feedback);nav.setAttribute("aria-label","整理助手");feedback.setAttribute("role","status");feedback.setAttribute("aria-live","polite");
     function render(){
       if(disposed)return;host.changed?.();nav.replaceChildren();body.replaceChildren();
       if(lastPage!==state.page){lastPage=state.page;state.feedback=state.page==="import"?"选择来源，加入后自动整理成 Obsidian 笔记。":"建议在中栏预览，确认后才修改笔记。";feedback.textContent=state.feedback;}
       const active=state.page==="import"?"import":"ai";
-      for(const[id,label]of[["import","收集资料"],["ai","AI 助手"]]){const b=button(nav,label,()=>{state.page=id;render();},active===id?"is-active":"");b.disabled=state.busy;b.setAttribute("aria-current",active===id?"page":"false");}
+      if(!options.embedded)for(const[id,label]of[["import","收集资料"],["ai","AI 助手"]]){const b=button(nav,label,()=>{state.page=id;render();},active===id?"is-active":"");b.disabled=state.busy;b.setAttribute("aria-current",active===id?"page":"false");}
       if(state.busy&&state.operation!=="publish"){notice(body,state.operation==="pick"?"请在选择窗口中操作":state.operation==="collect"?"正在保存收集清单":"正在读取本次选择",state.operation==="pick"?"可切换磁盘并多选。也可取消后直接拖入资料。":state.operation==="collect"?"加入后在中栏查看进度、暂停、继续和失败原因。":"正在读取所选范围，原件保持不动。");if(state.operation!=="collect"){const cancel=button(body,"取消本次操作",()=>host.cancelOperation?.(state.operation));cancel.disabled=false;}}
       if(state.page==="import"){importPage();return;}
       if(options.plugin){renderAIStatus();return;}
@@ -34,7 +33,7 @@
     }
     function merge(items){const seen=new Set(state.items.map(x=>x.path));for(const x of items)if(!seen.has(x.path)){state.items.push({...x,selected:true});seen.add(x.path);}state.step=0;render();say(`已选 ${state.items.length} 项，只取得位置和类型，尚未读取文件正文。`);}
     async function pick(){if(!host.pickItems){say("电脑资料选择需要在 Obsidian 开发版中操作。");return;}state.busy=true;state.operation="pick";render();say("正在打开选择窗口。Ctrl/Shift 混选文件和文件夹，选完后返回这里加入队列。");try{const items=await host.pickItems();if(!disposed)merge(items);if(!items.length)say("未选择资料，可以重新选择或直接拖入。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
-    async function collect(){if(state.busy)return;const chosen=state.items.filter(x=>x.selected!==false);if(!chosen.length){say("请先选择至少一项资料。");return;}state.busy=true;state.operation="collect";render();try{await host.collectItems(chosen);state.items=[];say("已加入中栏整理队列，可查看进度和结果。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
+    async function collect(){if(state.busy)return;const chosen=state.items.filter(x=>x.selected!==false);if(!chosen.length){say("请先选择至少一项资料。");return;}let collected=false;state.busy=true;state.operation="collect";render();try{await host.collectItems(chosen);state.items=[];collected=true;say("已加入整理队列，可查看进度和结果。");}finally{state.busy=false;state.operation="";if(!disposed)render();}if(collected)options.onCollected?.();}
     async function prepare(){const chosen=state.items.filter(x=>x.selected!==false);if(!chosen.length){say("请先选择至少一项资料。");return;}state.busy=true;state.operation="prepare";render();say("正在读取所选范围，原件不会改动…");try{const result=host.prepareItems?await host.prepareItems(chosen):{items:chosen,warnings:[],truncated:false};if(disposed)return;state.plans=plan(result.items);state.warnings=result.warnings||[];state.truncated=result.truncated;if(!state.plans.length){say("没有可整理的文件。"+(state.warnings[0]||"所选目录为空。"));return;}state.step=1;say("预览已准备好："+state.plans.length+" 份；请核对正文、目录及未读取项。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
     function importPage(){
       if(!host.collectItems){const flow=e(body,"ol","mla-steps");["选择资料","确认整理","在库中打开"].forEach((t,i)=>e(flow,"li",state.step===i?"is-current":"",t));}

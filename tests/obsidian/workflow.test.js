@@ -5,7 +5,7 @@ const {renderSettings}=require("../../integrations/obsidian/workflow");
 const RefinementUI=require("../../integrations/obsidian/refinement");
 
 function surface(){
- const doc={createElement:tag=>({tag,children:[],events:{},ownerDocument:doc,classList:{add(){}},append(n){this.children.push(n);},replaceChildren(...nodes){this.children=nodes;},setAttribute(k,v){this[k]=v;},addEventListener(k,f){this.events[k]=f;},remove(){}})};
+ const doc={createElement:tag=>({tag,children:[],events:{},dataset:{},style:{setProperty(){}},ownerDocument:doc,classList:{add(){}},append(n){n.parent=this;this.children.push(n);},replaceChildren(...items){this.children=[];items.forEach(n=>this.append(n));},setAttribute(k,v){this[k]=v;},addEventListener(k,f){this.events[k]=f;},contains(n){return nodes(this).includes(n);},closest(){return this.dataset.id?this:this.parent?.closest()||null;},querySelectorAll(selector){return nodes(this).filter(n=>selector==='[data-focus]'?n.dataset.focus:selector.startsWith('.')?(n.className||'').split(' ').includes(selector.slice(1)):false);},querySelector(selector){return this.querySelectorAll(selector)[0];},focus(){doc.activeElement=this;},remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);}})};
  return doc.createElement("section");
 }
 const nodes=root=>[root,...root.children.flatMap(nodes)];
@@ -41,4 +41,29 @@ test("设置仅为已实现的自动草稿提供配置，模型和Codex不伪造
  assert.match(text(root),/尚未接入模型/);assert.ok(text(root).includes("MensLink/收集/已整理"));
  assert.ok(button(root,"保存自动草稿设置"));assert.doesNotMatch(text(root),/连接成功|API Key/);
  assert.equal(writes,0);
+});
+
+test("中栏添加复用正常收集接口，完成后才返回；不出现重复导航",async()=>{
+ const root=surface(),state=ui.createState();state.source="粘贴文字";state.items=[{name:"真实摘录",kind:"paste",path:"paste/test",text:"合成测试正文",selected:true}];let saved=[],returned=false;
+ ui.mount(root,{state,embedded:true,host:{async collectItems(items){saved=items;}},onCollected(){assert.equal(state.busy,false);returned=true;}});
+ assert.doesNotMatch(text(root),/AI 助手|打开收集仓库|交互原型/);
+ await button(root,"加入并整理").events.click();assert.equal(saved[0].text,"合成测试正文");assert.equal(returned,true);
+});
+
+function collectionSurface(filter="pending"){
+ const root=surface(),calls=[],listeners=new Set();
+ const entry={id:"old",input:{name:"旧记录.md",path:"D:/synthetic/旧记录.md",kind:"file"},created_at:"2026-10-20",note_paths:["MensLink/资料/旧记录.md"]};
+ const plugin={collectionPrefs:{filter,sort:"time",group:"none",layout:"list",size:160},collectionSelection:new Set(),collectionEntries:[entry],collectionListeners:listeners,prototypeState:ui.createState(),saveCollectionPrefs(){},Refinement:{tasks:[]},CollectionQueue:{tasks:[],state:()=>filter==="organized"?"completed":"legacy_pending",latest:()=>null,request:()=>null,states:{},async all(action){calls.push(action);},async start(){calls.push("start");}},async beginRefinement(action){calls.push(action);}};
+ const mounted=require("../../integrations/obsidian/collection").mount(root,plugin,()=>{});
+ const find=label=>nodes(root).find(n=>n.tag==="button"&&nodes(n).map(x=>x.textContent||"").join("")===label);
+ return {root,plugin,calls,mounted,find,listeners};
+}
+test("全部继续只恢复执行队列，不隐式读取旧收集记录",async()=>{
+ const {find,calls,plugin,mounted}=collectionSurface();plugin.CollectionQueue.paused=true;mounted.render();await find("全部继续").events.click();assert.deepEqual(calls,["resume"]);
+});
+test("已整理笔记快捷进入共享提炼创建器，显示设置收起到视图菜单",async()=>{
+ const {root,plugin,calls,mounted,find}=collectionSurface("organized");plugin.collectionSelection.add("old");mounted.render();await find("提炼经验").events.click();assert.deepEqual(calls,["experience"]);assert.equal(find("全部继续"),undefined);assert(nodes(root).some(n=>n.tag==="details"&&n.className==="mlc-view-menu"));
+});
+test("队列通知不重建添加表单，保留未提交输入和光标",()=>{
+ const {root,plugin,mounted,listeners}=collectionSurface();let mounts=0;plugin.Prototype={mount(container){mounts++;const input=container.ownerDocument.createElement("textarea");container.append(input);return{dispose(){}};}};plugin.collectionAdding=true;mounted.render();const field=nodes(root).find(n=>n.tag==="textarea");field.value="尚未加入的摘录";field.focus();for(const listener of listeners)listener();assert.equal(mounts,1);assert.equal(root.ownerDocument.activeElement,field);assert.equal(field.value,"尚未加入的摘录");
 });

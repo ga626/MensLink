@@ -23,6 +23,8 @@
 
 ## 整理助手的最小处理通道
 
+2026-10-26 工作台入口收敛：添加资料在中栏展开，沿用 `Host.collectItems → collection-queue → CLI/SQLite → Vault`；已整理笔记的分类／汇总／经验共用 `Refinement` 创建器。全局继续仅恢复已有任务，不读取旧待整理记录。显示选项移入视图菜单，任务详情原位展开；默认入口不再打开右栏助手。没有新增数据库格式、依赖或模型连接。
+
 `prepare-selection --request -` 从 stdin 接收 `{"paths":["本地绝对路径"]}`；`verify-selection --request -` 接收 `{"sources":[{"preview":{"root":"…","path":"…","size":1,"modified_ticks":"精确 ticks 字符串"},"raw_hash":"SHA-256"}]}`。无需 data-root，不建库、不索引、不联网；既有 CLI import 的数值 ticks 合同不变。
 
 prepare 返回 `entries/warnings/truncated`，每项含 `name/path/preview/text/coverage/error/raw_hash/text_hash`。成功项含真实正文、LF 规范化 hash 与原始 hash；不支持格式或读取失败项明确缺正文，链接/凭据/程序目录不纳入。上限为 100 个输入、100 份结果、1000 个遍历项、8 层、每份 512 KiB、共 4 MiB；隐藏子项跳过，达到限制显示部分结果。请求最多 128 Ki 字符；插件处理超时 30 秒并支持取消，选择窗口启动超时 12 秒、最长等待 5 分钟。
