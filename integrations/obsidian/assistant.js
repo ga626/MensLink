@@ -11,18 +11,23 @@
   function target(p) {return `${ROOT}/资料/${safeName(p.category)}/${safeName(p.title)}.md`;}
   function markdown(p) {return ["---","menslink_channel: dev","menslink_kind: "+(p.preview?"imported_text":"metadata_or_user_text"),"source_origin: "+JSON.stringify(p.path),...(p.raw_hash?["source_raw_sha256: "+p.raw_hash]:[]),"coverage: "+JSON.stringify(p.coverage),"agent_allowed: false","tags: [menslink-dev]","---","","# "+safeName(p.title),"","> 开发版 · "+(p.preview?"已读取原文件正文，确认生成前复核了文件变化":p.kind==="paste"?"用户主动粘贴的文字":"仅登记来源位置，尚无正文"),"","## 来源与整理","","原始位置见上方 source_origin 属性。原件保持原位。","","- 初始归档目录："+safeName(p.category),"- 覆盖："+p.coverage,"- Agent 使用：仅本地","","## 正文或摘录","",p.text || "尚无正文，不能据此总结原件内容。","","## 我的笔记","","在 Obsidian 中直接编辑这一节，写下你的理解。插件不会自动覆盖已有笔记。",""].join("\n");}
   function mount(container,options={}) {
-    const doc=container.ownerDocument, state=options.state || createState(), host=options.host || {}; let disposed=false;let lastPage=null;
+    const doc=container.ownerDocument, state=options.state || createState(), host=options.host || {}; let disposed=false,drawing=false,signature="";let lastPage=null;
     const root=doc.createElement("div");root.className="mla"+(options.embedded?" is-embedded":"");container.replaceChildren(root);
     const e=(p,t,c,text)=>{const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;};
     function say(text){state.feedback=text;if(!disposed)feedback.textContent=text;}
-    function button(p,text,fn,cls=""){const b=e(p,"button","mla-button "+cls,text);b.type="button";b.disabled=state.busy;b.addEventListener("click",()=>Promise.resolve().then(fn).catch(err=>say(err.message || "操作未完成，请重试。")));return b;}
-    function input(p,label,value,fn,multi=false){const l=e(p,"label","mla-field");e(l,"span","",label);const n=e(l,multi?"textarea":"input","");n.value=value;n.addEventListener("input",()=>fn(n.value));return n;}
+    function button(p,text,fn,cls=""){const b=e(p,"button","mla-button "+cls,text);b.type="button";b.disabled=state.busy;b.dataset.focus="collect-button-"+text;b.addEventListener("click",()=>Promise.resolve().then(()=>{if(!state.busy||text==="取消本次操作")return fn();}).catch(err=>say(err.message || "操作未完成，请重试。")));return b;}
+    function input(p,label,value,fn,multi=false){const l=e(p,"label","mla-field");e(l,"span","",label);const n=e(l,multi?"textarea":"input","");n.value=value;n.disabled=state.busy;n.dataset.focus="collect-"+label;n.addEventListener("input",()=>{fn(n.value);signature=JSON.stringify(state);host.changed?.();});return n;}
     function notice(p,title,text){const n=e(p,"div","mla-notice");e(n,"strong","",title);e(n,"p","",text);return n;}
     function tabs(p,values,current,fn){const bar=e(p,"div","mla-tabs");values.forEach(v=>{const b=button(bar,v,()=>fn(v),v===current?"is-active":"");b.setAttribute("aria-pressed",String(v===current));});}
     if(!options.embedded){const header=e(root,"header","mla-header"), title=e(header,"div","");e(title,"h2","","MensLink 整理助手");e(title,"p","","把资料整理进 Obsidian，回到笔记里使用。");e(header,"span","mla-dev","开发版");const links=e(root,"div","mla-actions mla-shortcuts");button(links,"打开收集仓库",()=>options.openCollection?.());button(links,"设置",()=>options.plugin?.openSettings());}
-    const nav=e(root,"nav","mla-nav"), body=e(root,"main","mla-body"),feedback=e(root,"footer","mla-feedback",state.feedback);nav.setAttribute("aria-label","整理助手");feedback.setAttribute("role","status");feedback.setAttribute("aria-live","polite");
+    const nav=e(root,"nav","mla-nav"), body=e(root,"main","mla-body"),feedback=e(root,"footer","mla-feedback",state.feedback);nav.hidden=!!options.embedded;nav.setAttribute("aria-label","整理助手");feedback.setAttribute("role","status");feedback.setAttribute("aria-live","polite");
     function render(){
-      if(disposed)return;host.changed?.();nav.replaceChildren();body.replaceChildren();
+      if(disposed||drawing)return;drawing=true;
+      const active=doc.activeElement,focus=root.contains(active)?active?.dataset?.focus:null,start=active?.selectionStart,end=active?.selectionEnd,scroll=body.scrollTop;
+      try{draw();signature=JSON.stringify(state);body.scrollTop=scroll;if(focus){const next=[...root.querySelectorAll("[data-focus]")].find(n=>n.dataset.focus===focus);next?.focus({preventScroll:true});if(typeof start==="number"&&["input","textarea"].includes(next?.tagName?.toLowerCase()))next.setSelectionRange?.(start,end);}host.changed?.();}finally{drawing=false;}
+    }
+    function draw(){
+      nav.replaceChildren();body.replaceChildren();
       if(lastPage!==state.page){lastPage=state.page;state.feedback=state.page==="import"?"选择来源，加入后自动整理成 Obsidian 笔记。":"建议在中栏预览，确认后才修改笔记。";feedback.textContent=state.feedback;}
       const active=state.page==="import"?"import":"ai";
       if(!options.embedded)for(const[id,label]of[["import","收集资料"],["ai","AI 助手"]]){const b=button(nav,label,()=>{state.page=id;render();},active===id?"is-active":"");b.disabled=state.busy;b.setAttribute("aria-current",active===id?"page":"false");}
@@ -33,7 +38,7 @@
     }
     function merge(items){const seen=new Set(state.items.map(x=>x.path));for(const x of items)if(!seen.has(x.path)){state.items.push({...x,selected:true});seen.add(x.path);}state.step=0;render();say(`已选 ${state.items.length} 项，只取得位置和类型，尚未读取文件正文。`);}
     async function pick(){if(!host.pickItems){say("电脑资料选择需要在 Obsidian 开发版中操作。");return;}state.busy=true;state.operation="pick";render();say("正在打开选择窗口。Ctrl/Shift 混选文件和文件夹，选完后返回这里加入队列。");try{const items=await host.pickItems();if(!disposed)merge(items);if(!items.length)say("未选择资料，可以重新选择或直接拖入。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
-    async function collect(){if(state.busy)return;const chosen=state.items.filter(x=>x.selected!==false);if(!chosen.length){say("请先选择至少一项资料。");return;}let collected=false;state.busy=true;state.operation="collect";render();try{await host.collectItems(chosen);state.items=[];collected=true;say("已加入整理队列，可查看进度和结果。");}finally{state.busy=false;state.operation="";if(!disposed)render();}if(collected)options.onCollected?.();}
+    async function collect(){if(state.busy)return;const chosen=state.items.filter(x=>x.selected!==false);if(!chosen.length){say("请先选择至少一项资料。");return;}let collected=false;state.busy=true;state.operation="collect";render();try{await host.collectItems(chosen);state.items=state.items.filter(x=>!chosen.includes(x));collected=true;say("已加入整理队列，可查看进度和结果。");}finally{state.busy=false;state.operation="";if(!disposed)render();}if(collected)options.onCollected?.();}
     async function prepare(){const chosen=state.items.filter(x=>x.selected!==false);if(!chosen.length){say("请先选择至少一项资料。");return;}state.busy=true;state.operation="prepare";render();say("正在读取所选范围，原件不会改动…");try{const result=host.prepareItems?await host.prepareItems(chosen):{items:chosen,warnings:[],truncated:false};if(disposed)return;state.plans=plan(result.items);state.warnings=result.warnings||[];state.truncated=result.truncated;if(!state.plans.length){say("没有可整理的文件。"+(state.warnings[0]||"所选目录为空。"));return;}state.step=1;say("预览已准备好："+state.plans.length+" 份；请核对正文、目录及未读取项。");}finally{state.busy=false;state.operation="";if(!disposed)render();}}
     function importPage(){
       if(!host.collectItems){const flow=e(body,"ol","mla-steps");["选择资料","确认整理","在库中打开"].forEach((t,i)=>e(flow,"li",state.step===i?"is-current":"",t));}
@@ -49,7 +54,7 @@
       if(options.plugin)button(body,"查看保存与连接状态",()=>options.plugin.openSettings(),"mla-link");
       e(body,"h3","mla-section-title",`待加入仓库 · ${state.items.length} 项`);
       if(!state.items.length)e(body,"p","mla-muted","选中的资料列在这里，不必区分文件和文件夹入口。");
-      for(const x of state.items){const l=e(body,"label","mla-selection"),c=e(l,"input","");c.type="checkbox";c.checked=x.selected;c.disabled=state.busy;c.addEventListener("change",()=>x.selected=c.checked);const t=e(l,"div","");e(t,"strong","",x.name);e(t,"small","",x.isFolder?"文件夹 · 加入后读取支持的正文":x.kind==="paste"?"用户粘贴文字":"已选位置 · 加入后读取正文");e(t,"span","mla-path",x.path);}
+      for(const x of state.items){const row=e(body,"div","mla-selection"),l=e(row,"label","mla-selection-label"),c=e(l,"input","");c.type="checkbox";c.checked=x.selected;c.disabled=state.busy;c.dataset.focus="collect-select-"+x.path;c.addEventListener("change",()=>{x.selected=c.checked;render();});const t=e(l,"div","");e(t,"strong","",x.name);e(t,"small","",x.isFolder?"文件夹 · 加入后读取支持的正文":x.kind==="paste"?"用户粘贴文字":x.kind==="url"?"网页位置 · 正文解析未接通":"已选位置 · 加入后读取正文");e(t,"span","mla-path",x.path);const remove=button(row,"移除",()=>{state.items=state.items.filter(item=>item!==x);render();});remove.setAttribute("aria-label","移除 "+x.name);remove.dataset.focus="collect-remove-"+x.path;}
       const a=e(body,"div","mla-actions");button(a,host.collectItems?"加入并整理":"预览如何整理进 Obsidian",host.collectItems?collect:prepare,"mod-cta");if(state.items.length)button(a,"清空本次选择",()=>{state.items=[];render();});
     }
     function previewPage(){
@@ -77,9 +82,10 @@
     button(actions,"查看连接状态",()=>options.plugin?.openSettings(),"mod-cta");
     button(actions,"回到收集仓库",()=>options.openCollection?.());
     }
-    render();return {state,prepare,render,dispose(){disposed=true;if(state.busy)host.cancelOperation?.(state.operation);root.remove();}};
+    const sync=()=>{if(signature!==JSON.stringify(state))render();};options.plugin?.collectionListeners?.add(sync);
+    render();return {state,prepare,render,dispose(){disposed=true;options.plugin?.collectionListeners?.delete(sync);if(state.busy)host.cancelOperation?.(state.operation);root.remove();}};
   }
-  // 右栏只负责限定范围、创建和跟踪真实任务；审阅复用中栏，不另建第二份草稿。
+  // 双入口复用收集表单与真实提炼任务；切页保留表单，审阅集中在中栏。
   function mountWorkbench(container,plugin){
     const doc=container.ownerDocument,host=plugin.Refinement;
     const state=plugin.assistantUI||(plugin.assistantUI={action:"experience",scope:"current",rules:plugin.RefinementUI.defaults().rules,preflight:null,key:"",error:"",busy:false,taskId:null});
@@ -88,6 +94,18 @@
     const note=(p,text)=>e(p,"p",text,"mla-muted");
     const labels={classify:"分类整理",summary:"汇总报告",experience:"经验提炼"};
     const statuses={queued:"等待中",running:"处理中",paused:"已暂停",review:"需要审阅",completed:"已完成",cancelled:"已取消",failed:"处理失败"};
+    state.page=state.page||"import";
+    const collectState=plugin.prototypeState||(plugin.prototypeState=createState());
+    const head=e(root,"header",undefined,"mla-header"),title=e(head,"div");e(title,"h2","MensLink 整理助手");note(title,"把资料整理进 Obsidian，回到笔记里使用。");e(head,"span","开发版","mla-dev");
+    const shortcuts=e(root,"div",undefined,"mla-actions mla-shortcuts");
+    const openCollection=e(shortcuts,"button","打开收集仓库","mla-button");openCollection.type="button";openCollection.addEventListener("click",()=>act(()=>plugin.openCollection()));
+    const settings=e(shortcuts,"button","设置","mla-button");settings.type="button";settings.addEventListener("click",()=>plugin.openSettings());
+    const nav=e(root,"nav",undefined,"mla-nav");nav.setAttribute("aria-label","整理助手");
+    const navButtons=[];
+    for(const[page,label]of[["import","收集资料"],["ai","AI 助手"]]){const b=e(nav,"button",label,"mla-button");b.type="button";b.dataset.focus="assistant-tab-"+page;b.addEventListener("click",()=>{if(state.busy||collectState.busy)return;state.page=page;render();});navButtons.push([page,b]);}
+    const collectPane=e(root,"section",undefined,"mla-collect-pane");collectPane.setAttribute("aria-label","收集资料");
+    const aiPane=e(root,"main",undefined,"mla-body mla-ai-pane");aiPane.setAttribute("aria-label","AI 助手");
+    const collection=mount(collectPane,{state:collectState,host:plugin.Host||{},plugin,embedded:true,onCollected:()=>{plugin.collectionAdding=false;plugin.notifyCollection();}});
     function scope(){
       const paths=state.scope==="current"?(plugin.refinementContextPath?[plugin.refinementContextPath]:[]):[...new Set(plugin.collectionEntries.filter(x=>x.state==="organized"&&plugin.collectionSelection.has(x.id)).flatMap(x=>x.note_paths||[]))];
       return {kind:"selection",paths,label:state.scope==="current"?"当前笔记":"仓库所选笔记"};
@@ -99,12 +117,15 @@
     function choose(p,label,value,items,change){const l=e(p,"label",undefined,"mla-field");e(l,"span",label);const s=e(l,"select");s.dataset.focus="assistant-"+label;s.disabled=state.busy;for(const[v,t]of items){const o=e(s,"option",t);o.value=v;}s.value=value;s.addEventListener("change",()=>{change(s.value);invalidate();render();});return s;}
     function render(){
       if(disposed)return;
+      for(const[page,b]of navButtons){b.className="mla-button"+(state.page===page?" is-active":"");b.disabled=state.busy||collectState.busy;b.setAttribute("aria-current",state.page===page?"page":"false");}
+      collectPane.hidden=state.page!=="import";aiPane.hidden=state.page!=="ai";
       if(state.preflight&&state.key!==key())invalidate();
+      if(state.page!=="ai")return;
       const active=doc.activeElement,focus=root.contains(active)?active?.dataset?.focus:null,start=active?.selectionStart,end=active?.selectionEnd;
-      const scroll=root.querySelector(".mla-body")?.scrollTop||0;
-      const detailsOpen=root.querySelector(".mla-capabilities")?.open;
-      root.replaceChildren();const head=e(root,"header",undefined,"mla-header"),title=e(head,"div");e(title,"h2","MensLink 整理助手");note(title,"在笔记旁整理，在中栏审阅。");e(head,"span","开发版","mla-dev");
-      const body=e(root,"div",undefined,"mla-body");
+      const scroll=aiPane.scrollTop||0;
+      const detailsOpen=aiPane.querySelector(".mla-capabilities")?.open;
+      const expanded=new Set([...aiPane.querySelectorAll("details")].filter(n=>n.open).map(n=>n.querySelector("summary")?.textContent));
+      const body=aiPane;body.replaceChildren();
       if(state.busy){const n=note(body,"正在处理，请稍候…");n.setAttribute("role","status");}
       if(state.error){const n=e(body,"p",state.error,"mla-error");n.setAttribute("role","alert");}
       if(plugin.refinementLoadError){note(body,"任务读取失败："+plugin.refinementLoadError);button(body,"重新读取任务",async()=>{await host.init();plugin.refinementLoadError="";});}
@@ -137,19 +158,32 @@
           note(box,"只创建待审阅草稿；不会自动分类写回或批准经验。报告默认保存在 MensLink/报告。");
           button(box,"确认范围并创建任务",async()=>{if(state.preflight!==pre||state.key!==key())throw Error("范围已变化，请重新预检。");const t=await host.create(pre,{action:state.action,provider:"local",rules:state.rules,output:"MensLink/报告",title:""});state.taskId=t.id;invalidate();},true,pre.blocked||!pre.manifest.length);
         }
-        button(body,"更多范围与模板…",async()=>{await plugin.beginRefinement(state.action);Object.assign(plugin.refinementUI,{scope:state.scope,preflight:null});plugin.notifyCollection();});
+        button(body,"更多范围与模板…",async()=>{await plugin.beginRefinement(state.action);Object.assign(plugin.refinementUI,{scope:state.scope,rules:state.rules,preflight:null});plugin.notifyCollection();});
       }
       const tools=e(body,"section",undefined,"mla-workbench-tools");e(tools,"h3","收集与任务");
-      const actions=e(tools,"div",undefined,"mla-actions");button(actions,"添加资料",()=>plugin.beginCollect());button(actions,"打开收集仓库",()=>plugin.openCollection());button(actions,"查看全部提炼任务",async()=>{const s=plugin.refinementUI||(plugin.refinementUI=plugin.RefinementUI.defaults());s.page="tasks";await plugin.openRefinement();});
+      const actions=e(tools,"div",undefined,"mla-actions");button(actions,"收集资料",()=>{state.page="import";});button(actions,"打开收集仓库",()=>plugin.openCollection());button(actions,"查看全部提炼任务",async()=>{const s=plugin.refinementUI||(plugin.refinementUI=plugin.RefinementUI.defaults());s.page="tasks";await plugin.openRefinement();});
       const queue=plugin.CollectionQueue?.tasks||[];note(tools,`收集队列：${queue.filter(t=>["queued","running","paused"].includes(t.state)).length} 项进行中；${queue.filter(t=>t.state==="failed").length} 项失败。进度与控制在中栏。`);
-      const capabilities=e(body,"details",undefined,"mla-capabilities");capabilities.open=!!detailsOpen;e(capabilities,"summary","功能与连接状态");
-      for(const line of ["模型与受限对话：尚未接入；本地整理可用。","自动草稿：可在设置中限定目录后开启，默认关闭。","收藏同步：尚未接入平台授权与增量同步。","Codex：只读检索基础已有，插件配对未接通。","固定引用与来源权限：CLI 基础已有，工作台管理未整合。","独立规则整理：尚未实现，不等同于分类关键词。","备份恢复与稳定升级：用户流程待实现，开发安装备份另计。"])note(capabilities,line);
+      const templates=e(body,"details",undefined,"mla-template-coverage");e(templates,"summary","报告模板与内容覆盖");
+      note(templates,"当前汇总按原文逐篇摘录，经验提炼保留原文候选；其他模板保留设计范围，尚不能自动生成相应结构。");
+      for(const[name,description]of[["通用资料报告","可用逐篇摘录汇总，附来源版本，人工补充结论。"],["主题综合报告","跨篇归纳、结论依据与冲突对照；语义整理待接入。"],["项目复盘","背景、做法、结果、经验与反例；目前可先提取原文经验候选。"],["会议纪要","议题、决定、行动项与负责人；自动结构化待接入。"],["教程笔记","步骤、条件、验证与注意事项；自动结构化待接入。"],["表格分析","工作表、单元格、公式及覆盖；表格解析待接入。"],["音视频笔记","字幕、时间定位与画面覆盖；字幕、ASR 和画面解析待接入。"]]){const section=e(templates,"section",undefined,"mla-more-item");e(section,"h4",name);note(section,description);}
+      note(templates,"当前只处理 Markdown 正文。PDF 文字层、OCR、字幕、音频转写与表格不会被标成已读取；本地整理不作模型推理。");
+      const capabilities=e(body,"details",undefined,"mla-capabilities");capabilities.open=!!detailsOpen;e(capabilities,"summary","更多功能与连接状态");
+      for(const[name,status,flow]of[
+        ["模型与受限对话","尚未接入；本地整理可用。","模型接入与 Codex 分别授权；后续需提供方、模型、预算、并发与本次外发范围。"],
+        ["自动草稿","可在设置中限定目录后开启，默认关闭。","目录变更 → 合批生成草稿 → 中栏审阅；不自动写回分类或批准经验。"],
+        ["收藏同步","尚未接入平台授权与增量同步。","平台与账号 → 同步范围和频率 → 增量清单 → 加入队列；当前收集可用网页位置或粘贴文字。"],
+        ["Codex","只读检索基础已有，插件配对未接通。","单独配对与范围授权 → search / fetch / status；不会因内部 AI 整理而自动开放私人资料。"],
+        ["固定引用与来源权限","CLI 基础已有，工作台管理未整合。","来源 → 不可变修订与定位 → 明确授权 → 撤销；当前仓库搜索仅筛选列表。"],
+        ["独立规则整理","尚未实现，不等同于分类关键词。","选择规则范围 → 重复／冲突建议及差异 → 人工决定；不自动改 AGENTS.md。"],
+        ["备份恢复与稳定升级","用户流程待实现，开发安装备份另计。","选择原文／历史／索引 → 备份清单 → 恢复复核；升级回退和卸载保数据仍需独立实现。"]
+      ]){const d=e(capabilities,"details",undefined,"mla-more-item");e(d,"summary",name);note(d,status);note(d,flow);}
       button(capabilities,"打开设置",()=>plugin.openSettings());
+      for(const d of aiPane.querySelectorAll("details"))if(expanded.has(d.querySelector("summary")?.textContent))d.open=true;
       body.scrollTop=scroll;
       if(focus){const next=[...root.querySelectorAll("[data-focus]")].find(n=>n.dataset.focus===focus);next?.focus({preventScroll:true});if(typeof start==="number")next?.setSelectionRange?.(start,end);}
     }
     plugin.collectionListeners.add(render);render();
-    return {state,render,dispose(){disposed=true;plugin.collectionListeners.delete(render);root.remove();}};
+    return {state,render,dispose(){disposed=true;collection.dispose();plugin.collectionListeners.delete(render);root.remove();}};
   }
   const api={mount,mountWorkbench,createState,plan,markdown,target,safeName,ROOT};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else scope.MensLinkPrototype=api;

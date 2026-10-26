@@ -127,7 +127,7 @@ module.exports = class MensLinkPreview extends Plugin {
     const state=this.refinementUI||(this.refinementUI=this.RefinementUI.defaults());
     if(state.taskId!==id){state.edits=null;state.approvals=[];state.feedback="";}
     state.taskId=id;state.page="detail";
-    if(this.assistantUI)this.assistantUI.taskId=id;
+    if(this.assistantUI){this.assistantUI.taskId=id;this.assistantUI.page="ai";}
     await this.openRefinement();
   }
   async requestOrganization(action){
@@ -152,7 +152,14 @@ module.exports = class MensLinkPreview extends Plugin {
     if(!leaf){leaf=this.app.workspace.getLeaf("tab");await leaf.setViewState({type:COLLECTION_VIEW,active:true});}
     await this.app.workspace.revealLeaf(leaf);
   }
-  async beginCollect(){if(this.prototypeState.busy)throw Error("请先完成当前操作。");Object.assign(this.prototypeState,{page:"import",step:0});this.collectionAdding=true;await this.openCollection();this.notifyCollection();}
+  async beginCollect(location="assistant"){
+    if(this.prototypeState.busy)throw Error("请先完成当前操作。");
+    Object.assign(this.prototypeState,{page:"import",step:0});
+    this.collectionAdding=location==="center";
+    if(this.collectionAdding)await this.openCollection();
+    else{if(this.assistantUI)this.assistantUI.page="import";await this.openAssistant();}
+    this.notifyCollection();
+  }
   async beginRefinement(action="experience"){const state=this.refinementUI||(this.refinementUI=this.RefinementUI.defaults());Object.assign(state,{page:"new",action,scope:"selection",preflight:null,edits:null,error:"",feedback:""});this.collectionAdding=false;await this.openRefinement();}
   async openWorkbench(){await this.openCollection();await this.openAssistant();}
   async openAssistant() {

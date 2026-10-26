@@ -72,12 +72,13 @@ test("真实助手首次挂载同步通知父工作台时不会递归重建",()=
  const {root,plugin,mounted,listeners}=collectionSurface();let notifications=0;plugin.Prototype=ui;plugin.Host={collectItems:async()=>{},changed(){notifications++;for(const listener of listeners)listener();}};plugin.collectionAdding=true;mounted.render();assert.equal(notifications,1);assert.match(text(root),/浏览电脑资料/);assert.equal(nodes(root).filter(n=>(n.className||'').includes('is-embedded')).length,1);
 });
 
-function assistantSurface(){
+function assistantSurface(page="ai"){
  const root=surface(),calls=[],listeners=new Set();
  const plugin={RefinementUI,refinementContextPath:"测试资料/笔记.md",collectionEntries:[],collectionSelection:new Set(),collectionListeners:listeners,CollectionQueue:{tasks:[]},
   Refinement:{tasks:[],async preflight(scope){calls.push(["preflight",scope]);return {scope,manifest:scope.paths.map(path=>({path})),bytes:80,skipped:[],blocked:false,message:"只检查范围，尚未读取正文。"};},async create(pre,options){calls.push(["create",pre,options]);const t={id:"shared-task",state:"review",payload:{...options,scope:pre.scope,title:"真实任务",manifest:pre.manifest,index:pre.manifest.length}};this.tasks.push(t);return t;},async control(id,action){calls.push([action,id]);}},
   async openRefinementTask(id){calls.push(["open-task",id]);},async beginCollect(){calls.push(["collect"]);},async openCollection(){calls.push(["collection"]);},openSettings(){calls.push(["settings"]);},async openRefinement(){calls.push(["refinement"]);}};
  const mounted=ui.mountWorkbench(root,plugin);
+ mounted.state.page=page;mounted.render();
  return {root,plugin,calls,mounted,listeners};
 }
 
@@ -107,7 +108,54 @@ test("异步预检期间范围变化不会接受旧结果；失败可重试，�
  plugin.Refinement.preflight=()=>new Promise(resolve=>release=resolve);
  const pending=button(root,"预检范围").events.click();plugin.refinementContextPath="测试资料/新笔记.md";release({manifest:[],skipped:[],bytes:0});await pending;
  assert.equal(plugin.assistantUI.preflight,null);assert.match(text(root),/重新预检范围/);assert.equal(plugin.assistantUI.busy,false);
- assert.equal(listeners.size,1);mounted.dispose();assert.equal(listeners.size,0);
+ assert.equal(listeners.size,2);mounted.dispose();assert.equal(listeners.size,0);
+});
+
+test("双入口默认显示三类收集来源，切页及队列通知保留未提交正文与焦点",async()=>{
+ const {root,plugin,calls,listeners,mounted}=assistantSurface("import");
+ plugin.Host={};
+ await button(root,"粘贴文字").events.click();
+ const field=nodes(root).find(n=>n.tag==="textarea"&&n.dataset.focus==="collect-粘贴文字");
+ field.value="尚未提交的真实输入";field.events.input();field.focus();
+ for(const listener of listeners)listener();
+ assert.equal(root.ownerDocument.activeElement,field);assert.equal(plugin.prototypeState.text,field.value);
+ await button(root,"AI 助手").events.click();assert.equal(plugin.assistantUI.page,"ai");
+ await button(root,"收集资料").events.click();assert.equal(plugin.assistantUI.page,"import");
+ assert.equal(nodes(root).find(n=>n.dataset.focus==="collect-粘贴文字"),field);
+ assert.equal(field.value,"尚未提交的真实输入");assert.deepEqual(calls,[]);
+ assert.match(text(root),/电脑资料|网页链接|粘贴文字/);mounted.dispose();assert.equal(listeners.size,0);
+});
+
+test("两个收集表单共用清单与未提交输入；逐项移除同步且保留未勾选项",async()=>{
+ const root=surface(),state=ui.createState(),listeners=new Set();
+ const plugin={collectionListeners:listeners};const host={changed(){for(const fn of listeners)fn();},async collectItems(){}};
+ const first=ui.mount(root,{state,host,plugin,embedded:true});const other=surface();const second=ui.mount(other,{state,host,plugin,embedded:true});
+ await button(root,"粘贴文字").events.click();
+ const title=nodes(root).find(n=>n.dataset.focus==="collect-标题"),body=nodes(root).find(n=>n.dataset.focus==="collect-粘贴文字");
+ title.value="共享摘录";title.events.input();body.value="两个入口共用同一份输入。";body.events.input();
+ assert.equal(nodes(other).find(n=>n.dataset.focus==="collect-粘贴文字").value,body.value);
+ await button(root,"加入整理清单").events.click();assert.equal(state.items.length,1);assert.match(text(other),/共享摘录/);
+ const check=nodes(other).find(n=>n.type==="checkbox");check.checked=false;check.events.change();assert.equal(state.items[0].selected,false);
+ await button(root,"移除").events.click();assert.equal(state.items.length,0);assert.doesNotMatch(text(other),/共享摘录/);
+ first.dispose();second.dispose();assert.equal(listeners.size,0);
+});
+
+test("收集按钮连点只入队一次，失败保留输入，操作结束才允许切页",async()=>{
+ const {root,plugin,mounted}=assistantSurface("import");let releases,calls=0;
+ // 挂载独立表单，模拟真实异步收集边界。
+ const r=surface(),state=ui.createState();state.items=[{name:"合成资料",path:"paste/one",kind:"paste",text:"正文",selected:true}];
+ const m=ui.mount(r,{state,host:{collectItems(){calls++;return new Promise((resolve,reject)=>{releases=reject;});}}});
+ const collect=button(r,"加入并整理");const a=collect.events.click(),b=collect.events.click();await Promise.resolve();await Promise.resolve();
+ assert.equal(state.busy,true);assert.equal(calls,1);releases(Error("合成失败，请重试"));await Promise.all([a,b]);
+ assert.equal(state.busy,false);assert.equal(state.items.length,1);assert.match(text(r),/合成失败/);
+ plugin.prototypeState.busy=true;mounted.render();await button(root,"AI 助手").events.click();assert.equal(plugin.assistantUI.page,"import");
+ m.dispose();plugin.prototypeState.busy=false;mounted.dispose();
+});
+
+test("提交仅移走已勾选清单，未勾选来源留待下一批，不因成功而丢失",async()=>{
+ const root=surface(),state=ui.createState(),chosen={name:"本批",path:"paste/yes",kind:"paste",text:"合成正文",selected:true},later={name:"下一批",path:"paste/no",kind:"paste",text:"保留内容",selected:false};state.items=[chosen,later];let received;
+ ui.mount(root,{state,embedded:true,host:{async collectItems(items){received=items;}}});
+ await button(root,"加入并整理").events.click();assert.deepEqual(received,[chosen]);assert.deepEqual(state.items,[later]);assert.match(text(root),/下一批/);
 });
 
 function mainPlugin(){
@@ -124,4 +172,11 @@ test("打开共享任务清除添加面板，保持相同任务的未保存审�
  const p=mainPlugin();p.Refinement={tasks:[{id:"existing"}]};p.RefinementUI=RefinementUI;p.refinementUI={taskId:"existing",page:"detail",edits:{body:"未保存草稿"}};p.assistantUI={};p.collectionAdding=true;p.collectionPrefs={};p.collectionListeners=new Set();p.saveCollectionPrefs=()=>{};let opens=0;p.openCollection=async()=>opens++;
  await p.openRefinementTask("existing");assert.equal(p.refinementUI.edits.body,"未保存草稿");assert.equal(p.collectionAdding,false);assert.equal(p.assistantUI.taskId,"existing");assert.equal(p.collectionPrefs.filter,"refinement");assert.equal(opens,1);
  await assert.rejects(()=>p.openRefinementTask("missing"),/任务已不存在/);assert.equal(opens,1);
+});
+
+test("默认添加回到右栏收集，显式中栏入口保留同一份待加入内容",async()=>{
+ const p=mainPlugin(),calls=[];p.prototypeState=ui.createState();p.prototypeState.items=[{name:"未加入资料"}];p.assistantUI={page:"ai",taskId:"keep"};p.notifyCollection=()=>{};
+ p.openAssistant=async()=>calls.push("assistant");p.openCollection=async()=>calls.push("collection");
+ await p.beginCollect();assert.equal(p.assistantUI.page,"import");assert.equal(p.collectionAdding,false);assert.equal(p.assistantUI.taskId,"keep");
+ await p.beginCollect("center");assert.equal(p.collectionAdding,true);assert.equal(p.prototypeState.items[0].name,"未加入资料");assert.deepEqual(calls,["assistant","collection"]);
 });

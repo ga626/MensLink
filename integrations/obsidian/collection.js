@@ -34,6 +34,7 @@ function mount(container,plugin,setIcon){
   }
   const controls=el(root,"div","mlc-controls"),search=el(controls,"input","mlc-search");search.type="search";search.placeholder="搜索当前列表";search.setAttribute("aria-label","搜索当前列表");search.dataset.focus="search";search.value=query;search.addEventListener("input",()=>{query=search.value;ui.query=query;selected.clear();render();});
   const menu=el(controls,"details","mlc-view-menu");menu.open=viewOpen;el(menu,"summary","","视图");menu.addEventListener("toggle",()=>viewOpen=menu.open);const options=el(menu,"div","mlc-view-options");
+  button(options,"在中栏添加资料","plus",()=>plugin.beginCollect("center"),!!plugin.prototypeState.busy);
   choose(options,"排序",[["time","最近收集"],["name","名称"],["type","类型"]],"sort");choose(options,"分组",[["none","不分组"],["type","按类型"],["source","按来源"]],"group");
   const views=el(options,"div","mlc-views");for(const[v,t,i]of[["list","列表","list"],["grid","图标","layout-grid"]]){const b=button(views,t,i,()=>{prefs.layout=v;save();render();});b.setAttribute("aria-pressed",String(prefs.layout===v));}
   if(prefs.layout==="grid"){const l=el(options,"label","mlc-control");el(l,"span","","大小");const s=el(l,"input");s.type="range";s.min=120;s.max=240;s.value=prefs.size;s.setAttribute("aria-label","图标大小，也可 Ctrl 加滚轮");s.addEventListener("input",()=>size(+s.value));}
