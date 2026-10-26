@@ -79,6 +79,78 @@
     }
     render();return {state,prepare,render,dispose(){disposed=true;if(state.busy)host.cancelOperation?.(state.operation);root.remove();}};
   }
-  const api={mount,createState,plan,markdown,target,safeName,ROOT};
+  // 右栏只负责限定范围、创建和跟踪真实任务；审阅复用中栏，不另建第二份草稿。
+  function mountWorkbench(container,plugin){
+    const doc=container.ownerDocument,host=plugin.Refinement;
+    const state=plugin.assistantUI||(plugin.assistantUI={action:"experience",scope:"current",rules:plugin.RefinementUI.defaults().rules,preflight:null,key:"",error:"",busy:false,taskId:null});
+    const root=doc.createElement("section");root.className="mla mla-workbench";container.replaceChildren(root);let disposed=false;
+    const e=(p,t,text,c)=>{const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;};
+    const note=(p,text)=>e(p,"p",text,"mla-muted");
+    const labels={classify:"分类整理",summary:"汇总报告",experience:"经验提炼"};
+    const statuses={queued:"等待中",running:"处理中",paused:"已暂停",review:"需要审阅",completed:"已完成",cancelled:"已取消",failed:"处理失败"};
+    function scope(){
+      const paths=state.scope==="current"?(plugin.refinementContextPath?[plugin.refinementContextPath]:[]):[...new Set(plugin.collectionEntries.filter(x=>x.state==="organized"&&plugin.collectionSelection.has(x.id)).flatMap(x=>x.note_paths||[]))];
+      return {kind:"selection",paths,label:state.scope==="current"?"当前笔记":"仓库所选笔记"};
+    }
+    const key=()=>JSON.stringify([state.action,state.scope,state.rules,[...scope().paths].sort()]);
+    function invalidate(){state.preflight=null;state.key="";}
+    async function act(fn){if(state.busy||disposed)return;state.busy=true;state.error="";render();try{await fn();}catch(error){state.error=error.message;}finally{state.busy=false;if(!disposed)render();}}
+    function button(p,label,fn,primary=false,disabled=false){const b=e(p,"button",label,"mla-button"+(primary?" mod-cta":""));b.type="button";b.disabled=state.busy||disabled;b.dataset.focus="assistant-"+label;b.addEventListener("click",()=>act(fn));return b;}
+    function choose(p,label,value,items,change){const l=e(p,"label",undefined,"mla-field");e(l,"span",label);const s=e(l,"select");s.dataset.focus="assistant-"+label;s.disabled=state.busy;for(const[v,t]of items){const o=e(s,"option",t);o.value=v;}s.value=value;s.addEventListener("change",()=>{change(s.value);invalidate();render();});return s;}
+    function render(){
+      if(disposed)return;
+      if(state.preflight&&state.key!==key())invalidate();
+      const active=doc.activeElement,focus=root.contains(active)?active?.dataset?.focus:null,start=active?.selectionStart,end=active?.selectionEnd;
+      const scroll=root.querySelector(".mla-body")?.scrollTop||0;
+      const detailsOpen=root.querySelector(".mla-capabilities")?.open;
+      root.replaceChildren();const head=e(root,"header",undefined,"mla-header"),title=e(head,"div");e(title,"h2","MensLink 整理助手");note(title,"在笔记旁整理，在中栏审阅。");e(head,"span","开发版","mla-dev");
+      const body=e(root,"div",undefined,"mla-body");
+      if(state.busy){const n=note(body,"正在处理，请稍候…");n.setAttribute("role","status");}
+      if(state.error){const n=e(body,"p",state.error,"mla-error");n.setAttribute("role","alert");}
+      if(plugin.refinementLoadError){note(body,"任务读取失败："+plugin.refinementLoadError);button(body,"重新读取任务",async()=>{await host.init();plugin.refinementLoadError="";});}
+      const task=host.tasks.find(t=>t.id===state.taskId);
+      if(task){
+        e(body,"h3",task.payload.title);const status=e(body,"p",labels[task.payload.action]+" · "+statuses[task.state],"mla-status");status.setAttribute("role","status");
+        note(body,"范围："+task.payload.scope.label);const sources=e(body,"details");e(sources,"summary","查看任务来源 · "+task.payload.manifest.length+" 份");for(const f of task.payload.manifest)e(sources,"p",f.path,"mla-path");
+        const progress=e(body,"progress");progress.max=task.payload.manifest.length||1;progress.value=task.payload.index;progress.setAttribute("aria-label",`任务进度 ${task.payload.index}/${task.payload.manifest.length}`);
+        note(body,`已处理 ${task.payload.index} / ${task.payload.manifest.length} 份 · ${task.payload.provider==="local"?"本地原文整理":"场景预置响应"}，未调用模型`);
+        if(task.payload.error)note(body,task.payload.error);
+        const actions=e(body,"div",undefined,"mla-actions");
+        if(["queued","running"].includes(task.state))button(actions,"暂停任务",()=>host.control(task.id,"pause"));
+        if(["paused","failed"].includes(task.state))button(actions,"继续任务",()=>host.control(task.id,"resume"));
+        button(actions,task.state==="review"?"在中栏审阅草稿":"在中栏查看任务",()=>plugin.openRefinementTask(task.id),task.state==="review");
+        if(task.state==="completed"&&task.payload.report_path)button(actions,"打开报告",()=>host.open(task.payload.report_path));
+        button(body,"新建整理",()=>{state.taskId=null;invalidate();});
+      }else{
+        e(body,"h3","整理笔记");
+        choose(body,"处理范围",state.scope,[["current","当前笔记"],["selection","仓库所选笔记"]],v=>state.scope=v);
+        const chosen=scope();if(chosen.paths.length){note(body,state.scope==="current"?"最近打开的 Markdown；启动前请核对清单。":"仅处理仓库中勾选的已整理笔记。");for(const path of chosen.paths.slice(0,5))e(body,"p",path,"mla-path");if(chosen.paths.length>5)note(body,"共 "+chosen.paths.length+" 份，预检后查看完整清单。");}else note(body,state.scope==="current"?"先在 Obsidian 打开一篇 Markdown 笔记。":"先在中栏“已整理”勾选笔记。");
+        choose(body,"整理方式",state.action,Object.entries(labels),v=>state.action=v);
+        note(body,"本地原文整理 · 未调用模型。分类使用关键词，汇总与经验取自原文；结果需要审阅。");
+        if(state.action==="classify"){
+          const label=e(body,"label",undefined,"mla-field");e(label,"span","分类规则 · 每行 主类：关键词,关键词");const input=e(label,"textarea");input.dataset.focus="assistant-rules";input.value=state.rules;input.disabled=state.busy;input.addEventListener("input",()=>{state.rules=input.value;invalidate();});
+        }
+        button(body,"预检范围",async()=>{const before=key();const pre=await host.preflight(scope());if(key()!==before)throw Error("笔记或选择已变化，请重新预检范围。");state.preflight=pre;state.key=before;},!state.preflight,!chosen.paths.length||!!plugin.refinementLoadError);
+        if(state.preflight){
+          const pre=state.preflight,box=e(body,"section",undefined,"mla-notice");e(box,"h4","确认处理范围");note(box,`${pre.manifest.length} 份 · ${(pre.bytes/1024).toFixed(1)} KiB · 排除 ${pre.skipped.length} 项`);note(box,pre.message);
+          const files=e(box,"details");e(files,"summary","文件清单与排除原因");for(const f of pre.manifest)e(files,"p",f.path,"mla-path");for(const f of pre.skipped)e(files,"p",f.path+" · "+f.reason,"mla-path");
+          note(box,"只创建待审阅草稿；不会自动分类写回或批准经验。报告默认保存在 MensLink/报告。");
+          button(box,"确认范围并创建任务",async()=>{if(state.preflight!==pre||state.key!==key())throw Error("范围已变化，请重新预检。");const t=await host.create(pre,{action:state.action,provider:"local",rules:state.rules,output:"MensLink/报告",title:""});state.taskId=t.id;invalidate();},true,pre.blocked||!pre.manifest.length);
+        }
+        button(body,"更多范围与模板…",async()=>{await plugin.beginRefinement(state.action);Object.assign(plugin.refinementUI,{scope:state.scope,preflight:null});plugin.notifyCollection();});
+      }
+      const tools=e(body,"section",undefined,"mla-workbench-tools");e(tools,"h3","收集与任务");
+      const actions=e(tools,"div",undefined,"mla-actions");button(actions,"添加资料",()=>plugin.beginCollect());button(actions,"打开收集仓库",()=>plugin.openCollection());button(actions,"查看全部提炼任务",async()=>{const s=plugin.refinementUI||(plugin.refinementUI=plugin.RefinementUI.defaults());s.page="tasks";await plugin.openRefinement();});
+      const queue=plugin.CollectionQueue?.tasks||[];note(tools,`收集队列：${queue.filter(t=>["queued","running","paused"].includes(t.state)).length} 项进行中；${queue.filter(t=>t.state==="failed").length} 项失败。进度与控制在中栏。`);
+      const capabilities=e(body,"details",undefined,"mla-capabilities");capabilities.open=!!detailsOpen;e(capabilities,"summary","功能与连接状态");
+      for(const line of ["模型与受限对话：尚未接入；本地整理可用。","自动草稿：可在设置中限定目录后开启，默认关闭。","收藏同步：尚未接入平台授权与增量同步。","Codex：只读检索基础已有，插件配对未接通。","固定引用与来源权限：CLI 基础已有，工作台管理未整合。","独立规则整理：尚未实现，不等同于分类关键词。","备份恢复与稳定升级：用户流程待实现，开发安装备份另计。"])note(capabilities,line);
+      button(capabilities,"打开设置",()=>plugin.openSettings());
+      body.scrollTop=scroll;
+      if(focus){const next=[...root.querySelectorAll("[data-focus]")].find(n=>n.dataset.focus===focus);next?.focus({preventScroll:true});if(typeof start==="number")next?.setSelectionRange?.(start,end);}
+    }
+    plugin.collectionListeners.add(render);render();
+    return {state,render,dispose(){disposed=true;plugin.collectionListeners.delete(render);root.remove();}};
+  }
+  const api={mount,mountWorkbench,createState,plan,markdown,target,safeName,ROOT};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else scope.MensLinkPrototype=api;
 })(globalThis);

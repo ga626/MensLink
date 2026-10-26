@@ -23,7 +23,7 @@
 
 ## 整理助手的最小处理通道
 
-2026-10-26 工作台入口收敛：添加资料在中栏展开，沿用 `Host.collectItems → collection-queue → CLI/SQLite → Vault`；已整理笔记的分类／汇总／经验共用 `Refinement` 创建器。全局继续仅恢复已有任务，不读取旧待整理记录。显示选项移入视图菜单，任务详情原位展开；默认入口不再打开右栏助手。没有新增数据库格式、依赖或模型连接。
+2026-10-26 入口修复：工作台同时打开中栏仓库与右侧助手，独立命令可分别打开。右侧在当前／所选笔记范围上调用同一 `Refinement.preflight/create/control`；预检与确认绑定范围、方式及分类规则，范围变化拒绝旧确认；任务按同一 ID 在中栏审阅，重复打开保留该任务未保存的审阅。助手展示不读取正文、不复制任务或数据库。添加资料仍在中栏展开，沿用 `Host.collectItems → collection-queue → CLI/SQLite → Vault`；已整理笔记的分类／汇总／经验共用现有提炼后端。全局继续仅恢复已有任务，不读取旧待整理记录。显示选项在视图菜单，任务详情原位展开。没有新增数据库格式、依赖或模型连接。
 
 `prepare-selection --request -` 从 stdin 接收 `{"paths":["本地绝对路径"]}`；`verify-selection --request -` 接收 `{"sources":[{"preview":{"root":"…","path":"…","size":1,"modified_ticks":"精确 ticks 字符串"},"raw_hash":"SHA-256"}]}`。无需 data-root，不建库、不索引、不联网；既有 CLI import 的数值 ticks 合同不变。
 

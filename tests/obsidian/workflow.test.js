@@ -71,3 +71,57 @@ test("队列通知不重建添加表单，保留未提交输入和光标",()=>{
 test("真实助手首次挂载同步通知父工作台时不会递归重建",()=>{
  const {root,plugin,mounted,listeners}=collectionSurface();let notifications=0;plugin.Prototype=ui;plugin.Host={collectItems:async()=>{},changed(){notifications++;for(const listener of listeners)listener();}};plugin.collectionAdding=true;mounted.render();assert.equal(notifications,1);assert.match(text(root),/浏览电脑资料/);assert.equal(nodes(root).filter(n=>(n.className||'').includes('is-embedded')).length,1);
 });
+
+function assistantSurface(){
+ const root=surface(),calls=[],listeners=new Set();
+ const plugin={RefinementUI,refinementContextPath:"测试资料/笔记.md",collectionEntries:[],collectionSelection:new Set(),collectionListeners:listeners,CollectionQueue:{tasks:[]},
+  Refinement:{tasks:[],async preflight(scope){calls.push(["preflight",scope]);return {scope,manifest:scope.paths.map(path=>({path})),bytes:80,skipped:[],blocked:false,message:"只检查范围，尚未读取正文。"};},async create(pre,options){calls.push(["create",pre,options]);const t={id:"shared-task",state:"review",payload:{...options,scope:pre.scope,title:"真实任务",manifest:pre.manifest,index:pre.manifest.length}};this.tasks.push(t);return t;},async control(id,action){calls.push([action,id]);}},
+  async openRefinementTask(id){calls.push(["open-task",id]);},async beginCollect(){calls.push(["collect"]);},async openCollection(){calls.push(["collection"]);},openSettings(){calls.push(["settings"]);},async openRefinement(){calls.push(["refinement"]);}};
+ const mounted=ui.mountWorkbench(root,plugin);
+ return {root,plugin,calls,mounted,listeners};
+}
+
+test("右侧助手默认不读取资料，未接通能力可发现，显式确认才创建共享任务",async()=>{
+ const {root,plugin,calls,mounted}=assistantSurface();
+ assert.deepEqual(calls,[]);assert.match(text(root),/测试资料\/笔记.md/);assert.match(text(root),/收藏同步|独立规则整理|备份恢复|Codex/);
+ await button(root,"预检范围").events.click();assert.equal(calls.length,1);assert.equal(calls[0][0],"preflight");assert.equal(plugin.Refinement.tasks.length,0);
+ const confirm=button(root,"确认范围并创建任务");await Promise.all([confirm.events.click(),confirm.events.click()]);assert.equal(plugin.Refinement.tasks.length,1);
+ assert.equal(calls.filter(x=>x[0]==="create").length,1);assert.equal(calls.find(x=>x[0]==="create")[2].provider,"local");
+ await button(root,"在中栏审阅草稿").events.click();assert.deepEqual(calls.at(-1),["open-task","shared-task"]);assert.equal(plugin.Refinement.tasks.length,1);
+ plugin.Refinement.tasks[0].state="paused";mounted.render();await button(root,"继续任务").events.click();assert.deepEqual(calls.at(-1),["resume","shared-task"]);
+});
+
+test("右侧预检绑定笔记范围；切换笔记或仓库选择后旧确认不能提交",async()=>{
+ const {root,plugin,calls,listeners}=assistantSurface();
+ await button(root,"预检范围").events.click();const stale=button(root,"确认范围并创建任务");
+ plugin.refinementContextPath="测试资料/另一篇.md";for(const listener of listeners)listener();
+ assert.equal(plugin.assistantUI.preflight,null);await stale.events.click();assert.match(text(root),/范围已变化/);assert.equal(calls.filter(x=>x[0]==="create").length,0);
+ const select=nodes(root).find(n=>n.tag==="select"&&n.dataset.focus==="assistant-处理范围");select.value="selection";select.events.change();assert.equal(button(root,"预检范围").disabled,true);
+ plugin.collectionEntries=[{id:"one",state:"organized",note_paths:["测试资料/已整理.md"]}];plugin.collectionSelection.add("one");for(const listener of listeners)listener();
+ await button(root,"预检范围").events.click();assert.deepEqual(calls.at(-1)[1].paths,["测试资料/已整理.md"]);
+ plugin.collectionSelection.clear();for(const listener of listeners)listener();assert.equal(plugin.assistantUI.preflight,null);
+});
+
+test("异步预检期间范围变化不会接受旧结果；失败可重试，卸载移除订阅",async()=>{
+ const {root,plugin,mounted,listeners}=assistantSurface();let release;
+ plugin.Refinement.preflight=()=>new Promise(resolve=>release=resolve);
+ const pending=button(root,"预检范围").events.click();plugin.refinementContextPath="测试资料/新笔记.md";release({manifest:[],skipped:[],bytes:0});await pending;
+ assert.equal(plugin.assistantUI.preflight,null);assert.match(text(root),/重新预检范围/);assert.equal(plugin.assistantUI.busy,false);
+ assert.equal(listeners.size,1);mounted.dispose();assert.equal(listeners.size,0);
+});
+
+function mainPlugin(){
+ const vm=require("node:vm"),fs=require("node:fs");const sandbox={module:{exports:{}},require(id){assert.equal(id,"obsidian");return {Plugin:class{},PluginSettingTab:class{},ItemView:class{}};},setTimeout,clearTimeout};
+ vm.runInNewContext(fs.readFileSync(require.resolve("../../integrations/obsidian/main"),"utf8"),sandbox);return new sandbox.module.exports();
+}
+test("打开整理助手创建独立右栏叶，重复打开复用；工作台同时保留中栏入口",async()=>{
+ const p=mainPlugin(),leaves=[],calls=[];p.app={workspace:{getLeavesOfType:()=>leaves,getRightLeaf(split){assert.equal(split,true);const leaf={async setViewState(state){calls.push(state.type);leaves.push(this);}};return leaf;},async revealLeaf(leaf){assert.equal(leaf,leaves[0]);}}};
+ p.beginCollect=()=>assert.fail("不能把打开整理助手重定向为添加资料");p.openCollection=async()=>calls.push("collection");
+ await p.openAssistant();await p.openAssistant();assert.equal(leaves.length,1);assert.deepEqual(calls,["menslink-dev-workbench"]);
+ await p.openWorkbench();assert.deepEqual(calls,["menslink-dev-workbench","collection"]);
+});
+test("打开共享任务清除添加面板，保持相同任务的未保存审阅；不创建第二份任务",async()=>{
+ const p=mainPlugin();p.Refinement={tasks:[{id:"existing"}]};p.RefinementUI=RefinementUI;p.refinementUI={taskId:"existing",page:"detail",edits:{body:"未保存草稿"}};p.assistantUI={};p.collectionAdding=true;p.collectionPrefs={};p.collectionListeners=new Set();p.saveCollectionPrefs=()=>{};let opens=0;p.openCollection=async()=>opens++;
+ await p.openRefinementTask("existing");assert.equal(p.refinementUI.edits.body,"未保存草稿");assert.equal(p.collectionAdding,false);assert.equal(p.assistantUI.taskId,"existing");assert.equal(p.collectionPrefs.filter,"refinement");assert.equal(opens,1);
+ await assert.rejects(()=>p.openRefinementTask("missing"),/任务已不存在/);assert.equal(opens,1);
+});

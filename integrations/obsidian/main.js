@@ -11,12 +11,7 @@ class PrototypeWorkbench extends ItemView {
   getIcon() { return "folder-input"; }
   async onOpen() {
     this.contentEl.style.padding = "0";
-    this.prototype = this.plugin.Prototype.mount(this.contentEl, {
-      state: this.plugin.prototypeState, host: this.plugin.Host, sourceSha: this.plugin.config?.sourceSha,
-      plugin:this.plugin,
-      openCollection: filter => {if(filter){this.plugin.collectionPrefs.filter=filter;this.plugin.notifyCollection();}return this.plugin.openCollection();}
-    });
-    this.plugin.prototypeState = this.prototype.state;
+    this.prototype = this.plugin.Prototype.mountWorkbench(this.contentEl, this.plugin);
   }
   async onClose() { this.prototype?.dispose(); }
 }
@@ -79,18 +74,18 @@ module.exports = class MensLinkPreview extends Plugin {
     void this.CollectionQueue.init().catch(error=>{this.collectionQueueError=error.message;this.notifyCollection();});
     this.Refinement=this.Host.refinement;
     this.refinementContextPath=this.app.workspace.getActiveFile()?.path;
-    this.registerEvent(this.app.workspace.on("file-open",file=>{if(file?.extension==="md")this.refinementContextPath=file.path;}));
+    this.registerEvent(this.app.workspace.on("file-open",file=>{if(file?.extension==="md"){this.refinementContextPath=file.path;this.notifyCollection();}}));
     this.registerEvent(this.app.vault.on("create",file=>this.Refinement.changed(file)));
     this.registerEvent(this.app.vault.on("modify",file=>this.Refinement.changed(file)));
     void this.Refinement.init().catch(error=>{this.refinementLoadError=error.message;this.notifyCollection();});
     this.addSettingTab(new MensLinkSettings(this.app,this));
     this.registerView(VIEW, leaf => new PrototypeWorkbench(leaf, this));
     this.registerView(COLLECTION_VIEW, leaf => new CollectionView(leaf,this));
-    this.addRibbonIcon("folder-input", "MensLink 开发版：打开收集仓库", () => void this.openCollection());
+    this.addRibbonIcon("folder-input", "MensLink 开发版：打开整理助手", () => void this.openAssistant());
     this.addCommand({ id: "open-workbench", name: "整理资料到 Obsidian", callback: () => void this.openWorkbench() });
     this.addCommand({id:"open-refinement",name:"打开提炼整理",callback:()=>void this.openRefinement()});
     this.addCommand({ id: "open-collection", name: "打开收集仓库", callback: () => void this.openCollection() });
-    this.addCommand({ id: "open-assistant", name: "打开整理助手", callback: () => void this.beginCollect() });
+    this.addCommand({ id: "open-assistant", name: "打开整理助手", callback: () => void this.openAssistant() });
   }
 
   notifyCollection(){for(const listener of this.collectionListeners)listener();}
@@ -126,7 +121,15 @@ module.exports = class MensLinkPreview extends Plugin {
     }catch(error){this.collectionFeedback=error.message;throw error;}finally{r.saving=false;this.notifyCollection();}
   }
   openSettings(){this.app.setting.open();this.app.setting.openTabById(this.manifest.id);}
-  async openRefinement(){this.collectionPrefs.filter="refinement";this.saveCollectionPrefs();await this.openCollection();this.notifyCollection();}
+  async openRefinement(){this.collectionAdding=false;this.collectionPrefs.filter="refinement";this.saveCollectionPrefs();await this.openCollection();this.notifyCollection();}
+  async openRefinementTask(id){
+    if(!this.Refinement.tasks.some(t=>t.id===id))throw Error("任务已不存在，请重新打开任务列表。");
+    const state=this.refinementUI||(this.refinementUI=this.RefinementUI.defaults());
+    if(state.taskId!==id){state.edits=null;state.approvals=[];state.feedback="";}
+    state.taskId=id;state.page="detail";
+    if(this.assistantUI)this.assistantUI.taskId=id;
+    await this.openRefinement();
+  }
   async requestOrganization(action){
     if(this.aiBusy||this.organizing||this.collectionReview||this.organizationReview)throw Error("请先完成或放弃当前预览。");
     const entries=this.collectionEntries.filter(x=>this.collectionSelection.has(x.id));this.aiBusy=true;this.organizationError="";this.updateStudio();
@@ -151,9 +154,11 @@ module.exports = class MensLinkPreview extends Plugin {
   }
   async beginCollect(){if(this.prototypeState.busy)throw Error("请先完成当前操作。");Object.assign(this.prototypeState,{page:"import",step:0});this.collectionAdding=true;await this.openCollection();this.notifyCollection();}
   async beginRefinement(action="experience"){const state=this.refinementUI||(this.refinementUI=this.RefinementUI.defaults());Object.assign(state,{page:"new",action,scope:"selection",preflight:null,edits:null,error:"",feedback:""});this.collectionAdding=false;await this.openRefinement();}
-  async openWorkbench(){await this.openCollection();}
-  async openAssistant(view = VIEW) {
-    await this.beginCollect();
+  async openWorkbench(){await this.openCollection();await this.openAssistant();}
+  async openAssistant() {
+    let leaf=this.app.workspace.getLeavesOfType(VIEW)[0];
+    if(!leaf){leaf=this.app.workspace.getRightLeaf(true);if(!leaf)throw Error("无法打开右侧整理助手，请展开 Obsidian 右侧栏后重试。");await leaf.setViewState({type:VIEW,active:true});}
+    await this.app.workspace.revealLeaf(leaf);
   }
 
   onunload() {

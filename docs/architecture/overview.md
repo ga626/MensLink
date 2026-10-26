@@ -39,7 +39,9 @@ P1 将正文、索引和指针置于一个事务，减少样机一致性问题�
 
 ## Obsidian 原生呈现
 
-2026-10-23：默认界面为右侧整理助手，资料列表和阅读编辑由 Obsidian 原生视图承担。`assistant.js` 组织选择与预览；`host.js` 通过 Vault API 在独立演示目录新建 Markdown，再以原生 Markdown view 打开。Windows 选择助手只返回位置与类型；`processing.js` 经 stdin 调用冻结 CLI 的 `prepare-selection/verify-selection`，Core 限定展开、读取 UTF-8 及复核 hash。插件只通过 Vault API 新建笔记，不写数据库；这些笔记没有 Core 台账修订或固定引用身份。
+2026-10-23 的原生笔记路线保留；2026-10-26 明确界面分工：中栏收集仓库、队列与集中审阅，右侧整理助手限定当前／所选笔记范围并预检、创建和跟踪同一个持久提炼任务。报告正文只有中栏一套审阅，阅读编辑使用原生 Markdown。`assistant.js` 复用现有 `Refinement` 和收集入口；`host.js` 通过 Vault API 新建 Markdown，再以原生 Markdown view 打开。Windows 选择助手只返回位置与类型；`processing.js` 经 stdin 调用冻结 CLI 的 `prepare-selection/verify-selection`，Core 限定展开、读取 UTF-8 及复核 hash。插件不直接写数据库；这些 Vault 笔记没有自动获得 Core 台账修订或固定引用身份。
+
+上文“无持久队列”为2026-10-20架构切片。后续已接入独立的收集和提炼任务表，入口经 processing／CLI 到 SQLite，不反向侵入 Core；当前实现以[实现合同](../reference/implemented-contract.md)为准。此轮只修复 UI 入口，不迁移存储或变更协议。
 
 版本、索引仍由正式 Core / SQLite / 管理通道负责，后续接入不得把前端来源卡当证据权威。人工编辑归用户所有，自动更新必须补齐人改保护。见 [ADR 0005](../adr/0005-obsidian-native-assistant.md)。
 

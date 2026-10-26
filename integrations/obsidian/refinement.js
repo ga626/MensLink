@@ -27,7 +27,7 @@ function render(parent,plugin){
     if(state.filter==="active"&&visible.length){const actions=e(root,"div",undefined,"mlr-actions");button(actions,"全部暂停",async()=>{for(const t of host.tasks.filter(x=>["queued","running"].includes(x.state)))await host.control(t.id,"pause");});button(actions,"全部继续",async()=>{for(const t of host.tasks.filter(x=>["paused","failed"].includes(x.state)))await host.control(t.id,"resume");});button(actions,"全部取消",()=>{state.confirmCancel=true;});}
     if(state.confirmCancel){const n=e(root,"div",undefined,"mlc-confirm");e(n,"span","取消所有未完成任务？现有笔记和已保存报告保留。");button(n,"确认取消",async()=>{for(const t of host.tasks.filter(x=>!["completed","cancelled"].includes(x.state)))await host.control(t.id,"cancel");state.confirmCancel=false;});button(n,"返回",()=>state.confirmCancel=false);}
     for(const t of visible){const p=t.payload,row=e(root,"article",undefined,"mlr-task"),info=e(row,"div",undefined,"mlr-task-info");
-      const title=button(info,p.title,()=>{state.taskId=t.id;state.page="detail";state.edits=null;state.approvals=[];state.feedback="";});title.classList.add("mlr-task-title");
+      const title=button(info,p.title,()=>plugin.openRefinementTask(t.id));title.classList.add("mlr-task-title");
       note(labels[p.action]+" · "+(p.automatic?"自动草稿 · ":"")+p.scope.label+" · "+new Date(p.created_at).toLocaleString("zh-CN"),info);
       const progress=e(info,"progress");progress.max=p.manifest.length||1;progress.value=p.index;progress.setAttribute("aria-label",`已处理 ${p.index} / ${p.manifest.length} 份`);
       e(row,"span",states[t.state]+" · "+p.index+"/"+p.manifest.length,"mlr-state");
@@ -74,7 +74,7 @@ function render(parent,plugin){
     if(state.preflight){const pre=state.preflight,box=e(form,"section",undefined,"mlr-preflight");e(box,"h3","确认处理范围");note(`${pre.manifest.length} 份 · ${(pre.bytes/1024).toFixed(1)} KiB · 排除 ${pre.skipped.length} 项`,box);note(pre.message,box);
       const d=e(box,"details");e(d,"summary","查看文件清单与排除原因");const paths=e(d,"div",undefined,"mlr-manifest");for(const f of pre.manifest)e(paths,"p",f.path,"mlf-source");for(const f of pre.skipped)e(paths,"p",f.path+" · "+f.reason,"mlf-source");
       if(pre.blocked)e(box,"p","范围超出本批上限。请改选目录或部分笔记，不会偷偷截断成“全库完成”。","mlf-error");
-      button(box,"确认范围并开始",async()=>{if(state.preflight!==pre)throw Error("范围或处理方式已变化，请重新预检。 ");const t=await host.create(pre,{action:state.action,provider:state.provider,output:state.output,title:state.title,rules:state.rules});state.taskId=t.id;state.page="detail";state.edits=null;state.feedback="任务已创建。结果会保存在任务中，离开页面不会丢失。";},true,pre.blocked||!pre.manifest.length);
+      button(box,"确认范围并开始",async()=>{if(state.preflight!==pre)throw Error("范围或处理方式已变化，请重新预检。 ");const t=await host.create(pre,{action:state.action,provider:state.provider,output:state.output,title:state.title,rules:state.rules});state.taskId=t.id;state.page="detail";state.edits=null;if(plugin.assistantUI)plugin.assistantUI.taskId=t.id;state.feedback="任务已创建。结果会保存在任务中，离开页面不会丢失。";},true,pre.blocked||!pre.manifest.length);
     }
   }
   function detail(){
