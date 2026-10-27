@@ -1,3 +1,11 @@
+# 2026-10-27 增量：本地提炼与记忆
+
+工作台新增外部输入与提炼与记忆两个层面，保留旧收集、队列、分类、汇总、经验与右侧助手。建议发现页只预检目录元数据，明确确认后读取；可纳入旧报告，新成果固定为 MensLink/提炼成果并排除回流。本地四类候选的摘录与关联范围、人工复核、正式记忆及自动限制见 [ADR 0008](../adr/0008-local-refinement-memory.md)。
+
+新增管理 CLI：memory --data-root ROOT --request -，stdin JSON 操作为 list、approve、revoke。approve 仅从完成任务的已保留条目读取，入参为 task_id、candidate_id、scope、可选 expires_at；不接受调用者替换内容、版本、证据或外发权限。revoke 使用 id 与 expected_revision。拒绝旧 CAS、未复核任务、空范围、过去到期日和撤销后的原地重批。返回 entries 含具体版本及证据，agent_allowed=false。不加入 MCP 工具面。
+
+独立新增 memory_entries 表，保留 p1-v1、旧表和旧数据，旧版本忽略新表可回退；无自动记忆迁移。插件经既有 CLI 访问，不直写数据库。SQLite事务保证记忆保存幂等，宿主在批准前另核对来源及成果文件摘要；它们不是跨文件系统事务。未接入AI、付费账本、常驻服务、完整不可变来源修订接入及失效传播。
+
 # 第一阶段实现合同
 
 协议标识 `menslink-p1/v1`，数据库标识 `p1-v1`。这是当前程序的实现子集；[完整产品范围](../product.md) 仍有未实现内容，不将规划字段当作现行合同。

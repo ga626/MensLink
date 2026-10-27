@@ -47,7 +47,7 @@ module.exports = class MensLinkPreview extends Plugin {
     delete nodeRequire.cache[nodeRequire.resolve(flowPath)];
     this.Flow=nodeRequire(flowPath);
     const organizationPath=require("node:path").join(pluginRoot,"organization.js");delete nodeRequire.cache[nodeRequire.resolve(organizationPath)];this.Organization=nodeRequire(organizationPath);
-    for(const name of ["refinement-host.js","refinement.js","collection-queue.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
+    for(const name of ["distillation.js","refinement-host.js","refinement.js","collection-queue.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
     this.RefinementUI=nodeRequire(require("node:path").join(pluginRoot,"refinement.js"));
     this.organizationAction="classify";this.organizationReview=null;this.aiBusy=false;this.organizationError="";
     this.collectionReview=null;this.collectionFeedback="";
@@ -83,7 +83,7 @@ module.exports = class MensLinkPreview extends Plugin {
     this.registerView(COLLECTION_VIEW, leaf => new CollectionView(leaf,this));
     this.addRibbonIcon("folder-input", "MensLink 开发版：打开整理助手", () => void this.openAssistant());
     this.addCommand({ id: "open-workbench", name: "整理资料到 Obsidian", callback: () => void this.openWorkbench() });
-    this.addCommand({id:"open-refinement",name:"打开提炼整理",callback:()=>void this.openRefinement()});
+    this.addCommand({id:"open-refinement",name:"打开提炼与记忆",callback:()=>void this.openRefinement()});
     this.addCommand({ id: "open-collection", name: "打开收集仓库", callback: () => void this.openCollection() });
     this.addCommand({ id: "open-assistant", name: "打开整理助手", callback: () => void this.openAssistant() });
   }

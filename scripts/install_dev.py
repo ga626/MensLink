@@ -29,6 +29,8 @@ def validate_candidate(candidate):
     required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/collection-queue.js", "plugin/refinement.js", "plugin/refinement-host.js", "plugin/refinement.css", "plugin/workflow.js", "plugin/collection.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
     if not required.issubset(files):
         raise ValueError("Incomplete candidate")
+    if "plugin/distillation.js" not in files:
+        raise ValueError("Local distillation interface missing from candidate")
     actual = {p.relative_to(candidate).as_posix() for p in candidate.rglob("*") if p.is_file()}
     if actual != set(files) | {"candidate.json"}:
         raise ValueError("Unexpected candidate files")

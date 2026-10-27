@@ -92,7 +92,8 @@
     const root=doc.createElement("section");root.className="mla mla-workbench";container.replaceChildren(root);let disposed=false;
     const e=(p,t,text,c)=>{const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;};
     const note=(p,text)=>e(p,"p",text,"mla-muted");
-    const labels={classify:"分类整理",summary:"汇总报告",experience:"经验提炼"};
+    const kinds=require("./distillation").kinds;
+    const labels={classify:"分类整理",summary:"汇总报告",experience:"经验提炼",...kinds};
     const statuses={queued:"等待中",running:"处理中",paused:"已暂停",review:"需要审阅",completed:"已完成",cancelled:"已取消",failed:"处理失败"};
     state.page=state.page||"import";
     const collectState=plugin.prototypeState||(plugin.prototypeState=createState());
@@ -108,7 +109,7 @@
     const collection=mount(collectPane,{state:collectState,host:plugin.Host||{},plugin,embedded:true,onCollected:()=>{plugin.collectionAdding=false;plugin.notifyCollection();}});
     function scope(){
       const paths=state.scope==="current"?(plugin.refinementContextPath?[plugin.refinementContextPath]:[]):[...new Set(plugin.collectionEntries.filter(x=>x.state==="organized"&&plugin.collectionSelection.has(x.id)).flatMap(x=>x.note_paths||[]))];
-      return {kind:"selection",paths,label:state.scope==="current"?"当前笔记":"仓库所选笔记"};
+      return {kind:"selection",paths,label:state.scope==="current"?"当前笔记":"仓库所选笔记",includeReports:!!kinds[state.action],distillation:!!kinds[state.action]};
     }
     const key=()=>JSON.stringify([state.action,state.scope,state.rules,[...scope().paths].sort()]);
     function invalidate(){state.preflight=null;state.key="";}
@@ -155,8 +156,8 @@
         if(state.preflight){
           const pre=state.preflight,box=e(body,"section",undefined,"mla-notice");e(box,"h4","确认处理范围");note(box,`${pre.manifest.length} 份 · ${(pre.bytes/1024).toFixed(1)} KiB · 排除 ${pre.skipped.length} 项`);note(box,pre.message);
           const files=e(box,"details");e(files,"summary","文件清单与排除原因");for(const f of pre.manifest)e(files,"p",f.path,"mla-path");for(const f of pre.skipped)e(files,"p",f.path+" · "+f.reason,"mla-path");
-          note(box,"只创建待审阅草稿；不会自动分类写回或批准经验。报告默认保存在 MensLink/报告。");
-          button(box,"确认范围并创建任务",async()=>{if(state.preflight!==pre||state.key!==key())throw Error("范围已变化，请重新预检。");const t=await host.create(pre,{action:state.action,provider:"local",rules:state.rules,output:"MensLink/报告",title:""});state.taskId=t.id;invalidate();},true,pre.blocked||!pre.manifest.length);
+          note(box,"只创建待复核草稿；不会自动分类写回或批准记忆。"+(kinds[state.action]?"成果需逐条复核，保存到 MensLink/提炼成果。":"报告默认保存在 MensLink/报告。"));
+          button(box,"确认范围并创建任务",async()=>{if(state.preflight!==pre||state.key!==key())throw Error("范围已变化，请重新预检。");const t=await host.create(pre,{action:state.action,provider:"local",rules:state.rules,output:kinds[state.action]?"MensLink/提炼成果":"MensLink/报告",title:""});state.taskId=t.id;invalidate();},true,pre.blocked||!pre.manifest.length);
         }
         button(body,"更多范围与模板…",async()=>{await plugin.beginRefinement(state.action);Object.assign(plugin.refinementUI,{scope:state.scope,rules:state.rules,preflight:null});plugin.notifyCollection();});
       }

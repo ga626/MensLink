@@ -1,5 +1,7 @@
 # 定向验证与证据
 
+本地提炼与记忆扩展：构建后沿用 refinement.test.js 与 workflow.test.js，覆盖报告输入防循环、Unicode证据、逐条复核、保存/正式记忆分离、来源/报告冲突、范围/到期/CAS撤销以及本地自动时段与每日上限；collection.test.js 与 collection-queue.test.js 复核原功能。冻结候选后通过 MENSLINK_SELECTION_CLI 指向同一候选 CLI 执行一次完整受影响检查，真实宿主另验新增合成样本、旧对象逐一摘要保留、重载和原生笔记。不读取私人正文或付费调用。
+
 当前提供自用开发候选及指定 Vault 本机部署，没有稳定 Release。实际安装与宿主结果以绑定候选身份的本机回执为准，摘要登记在 [当前状态](../../project_status/current.md)。
 
 | 改动影响 | 最小检查 | 证明及限制 |

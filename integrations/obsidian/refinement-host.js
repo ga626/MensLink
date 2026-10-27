@@ -2,13 +2,14 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const {createHash} = require("node:crypto");
+const distill=require("./distillation");
 const hash = text => createHash("sha256").update(text).digest("hex");
 const clone = value => JSON.parse(JSON.stringify(value));
-const labels = {classify:"分类整理", summary:"汇总报告", experience:"经验提炼"};
+const labels = {classify:"分类整理", summary:"汇总报告", experience:"经验提炼",...distill.kinds};
 const states = {queued:"等待中",running:"处理中",paused:"已暂停",review:"需要审阅",completed:"已完成",cancelled:"已取消",failed:"处理失败"};
-const OUTPUTS = ["MensLink/草稿", "MensLink/报告", "MensLink/整理记录", "MensLink/收集/待整理", "MensLink/收集/整理失败"];
+const OUTPUTS = ["MensLink/草稿", "MensLink/报告", "MensLink/整理记录", "MensLink/收集/待整理", "MensLink/收集/整理失败", "MensLink/提炼成果"];
 function validPath(value){return typeof value === "string" && value.length < 2000 && !/[\\\r\n\[\]#^:]/.test(value) && !value.split("/").some(s=>!s || s === "." || s === ".." || s.startsWith("."));}
-function excluded(p){return OUTPUTS.some(root=>p===root||p.startsWith(root+"/"));}
+function excluded(p,includeReports=false){return OUTPUTS.filter(root=>!includeReports||root!=="MensLink/报告").some(root=>p===root||p.startsWith(root+"/"));}
 function bodyText(text){
   let body=text.replace(/^(?:\uFEFF)?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
   // 旧收集笔记的来源说明不是原文内容。
@@ -28,6 +29,7 @@ function localItem(file,text,task){
 }
 function reportBody(task){
   const p=task.payload;
+  if(p.workflow==="memory-v1")return distill.body(p.candidates||[]);
   return p.items.map(x=>["## "+x.path.split("/").pop().replace(/\.md$/i,""),"", "来源：[["+x.path.replace(/\.md$/i,"")+"]]", "",
     ...(p.action==="experience" ? x.candidate ? ["### 经验候选 · "+x.candidate.id,"", x.candidate.text,"", "适用条件、反例和结论需人工复核。"] : ["未提取到明确的经验语句；保留原文摘录供审阅。","",x.quote]
       : p.action==="classify" ? ["建议主类："+x.category,"",x.reason,"",x.quote] : [x.quote]), ""]).flat().join("\n");
@@ -40,7 +42,7 @@ function markdown(task){
 }
 function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,settleMs=8000}){
   const vault=plugin.app.vault;
-  let tasks=[],ready,closed=false,pumping=false,tail=Promise.resolve(),autoTimer;
+  let tasks=[],memories=[],ready,closed=false,pumping=false,tail=Promise.resolve(),autoTimer;
   const controls=new Map(),activeLocks=new Set(),dirty=new Set();
   function notify(){plugin.notifyCollection?.();}
   function serial(fn){const next=tail.then(fn);tail=next.catch(()=>{});return next;}
@@ -61,11 +63,12 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
     return file;
   }
   const api={
-    get tasks(){return tasks;},get labels(){return labels;},get states(){return states;},
+    get tasks(){return tasks;},get memories(){return memories;},get labels(){return labels;},get states(){return states;},
     async init(){
       if(ready)return ready;
       ready=serial(async()=>{
         tasks=(await processing.refinement({operation:"list"})).tasks;
+        if(processing.memory)memories=(await processing.memory({operation:"list"})).entries;
         // 关库后不偷偷继续；保留逐文件检查点，等用户继续。
         for(const value of tasks.filter(x=>["queued","running"].includes(x.state))){const t=clone(value);t.payload.error="上次关闭时任务未完成，点击继续从检查点恢复。";await save(t,"paused");}
         for(const value of tasks.filter(x=>x.payload.pending_classification)){
@@ -77,12 +80,12 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
         }
         const auto=api.autoSettings();
         if(auto.enabled)for(const relative of (auto.pendingPaths||[]))if(validPath(relative)&&relative.startsWith(auto.folder+"/")&&!excluded(relative))dirty.add(relative);
-        if(dirty.size)autoTimer=setTimeout(()=>{void flushAuto().catch(e=>{plugin.refinementAutoError=e.message;notify();});},settleMs);
+        if(dirty.size)scheduleAuto();
         notify();
       });
       ready.catch(()=>{ready=null;});return ready;
     },
-    notes(query=""){return vault.getMarkdownFiles().filter(f=>validPath(f.path)&&!excluded(f.path)&&f.path.toLowerCase().includes(query.toLowerCase())).map(f=>({path:f.path,size:f.stat.size,mtime:f.stat.mtime}));},
+    notes(query="",includeReports=false){return vault.getMarkdownFiles().filter(f=>validPath(f.path)&&!excluded(f.path,includeReports)&&f.path.toLowerCase().includes(query.toLowerCase())).map(f=>({path:f.path,size:f.stat.size,mtime:f.stat.mtime}));},
     async preflight(scope){
       let raw;
       if(scope.kind==="vault")raw=vault.getMarkdownFiles();
@@ -97,14 +100,15 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
       }
       const manifest=[],skipped=[];
       for(const f of raw){
-        if(!validPath(f.path)||excluded(f.path)){skipped.push({path:f.path,reason:"隐藏、输出或路径不支持"});continue;}
+        if(!validPath(f.path)||excluded(f.path,scope.includeReports===true)){skipped.push({path:f.path,reason:"隐藏、未纳入的报告、派生成果或路径不支持"});continue;}
         try{safeFile(f.path);}catch{skipped.push({path:f.path,reason:"链接或无法访问"});continue;}
         if(f.stat.size>512*1024){skipped.push({path:f.path,reason:"超过单份 512 KiB"});continue;}
         manifest.push({path:f.path,size:f.stat.size,mtime:f.stat.mtime});
       }
       manifest.sort((a,b)=>a.path.localeCompare(b.path,"zh-CN"));
       const bytes=manifest.reduce((n,f)=>n+f.size,0);
-      return {scope:clone(scope),manifest,skipped,bytes,blocked:manifest.length>500||bytes>8*1024*1024,
+      const small=scope.distillation===true;
+      return {scope:clone(scope),manifest,skipped,bytes,blocked:manifest.length>(small?50:500)||bytes>(small?2:8)*1024*1024,
         message:"只预检路径与大小，确认开始后才读取正文；不发送到网络。"};
     },
     async create(preflight,options){
@@ -112,10 +116,17 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
       if(!preflight?.manifest.length||preflight.blocked)throw Error("范围为空或超出每批 500 份 / 8 MiB，请缩小目录。");
       if(!labels[options.action]||!["local","scenario"].includes(options.provider))throw Error("请选择当前可用的处理方式。");
       if(options.provider==="scenario"&&plugin.config.organizationProvider!=="scenario")throw Error("当前未启用场景适配器。");
-      if(!OUTPUTS.slice(0,2).includes(options.output))throw Error("请选择独立的草稿或报告目录。");
+      const modern=Object.hasOwn(distill.kinds,options.action);
+      if(modern&&(preflight.manifest.length>50||preflight.bytes>2*1024*1024))throw Error("本地提炼每批最多50份 / 2 MiB，请缩小范围。");
+      if(modern&&options.provider!=="local")throw Error("本轮提炼与记忆只使用本地处理，不调用付费 AI。");
+      if(!(modern?["MensLink/提炼成果"]:OUTPUTS.slice(0,2)).includes(options.output))throw Error("请选择独立的草稿或报告目录。");
       const payload={...clone(options),scope:preflight.scope,manifest:preflight.manifest,excluded:preflight.skipped.length,skipped:preflight.skipped.slice(0,80),index:0,items:[],approvals:[],applied:{},
         title:options.title?.trim().slice(0,120)||labels[options.action]+" · "+new Date().toLocaleDateString("zh-CN"),rules:String(options.rules||"").slice(0,10000),
         created_at:new Date().toISOString(),disclosure:options.provider==="local"?"本地原文整理 · 未调用模型。每篇最多1600字摘录，经验最多6行／1200字；关键词分类供你审阅，不代表语义推理或已验证经验。":"场景预置响应 · 未调用模型，仅匹配合成资料正文。"};
+      if(modern){
+        payload.workflow="memory-v1";payload.candidates=[];
+        payload.disclosure="本地处理 · 不调用 AI。综合报告每份取前4段、每段最多500字；经验与记忆每份取最多8条关键词语句、每条800字；关联只识别显式共同标签和逐字重复的经验。最多生成100条候选，不能代替语义综合或全文理解。每条须人工复核，保存成果不会自动加入记忆。";
+      }
       const task=await serial(async()=>{const s=await processing.refinement({operation:"create",state:"queued",payload});tasks=s.tasks;notify();return tasks[0];});
       void pump();return task;
     },
@@ -152,6 +163,39 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
       return changed;
     },
     async publish(id){return locked(id,()=>publishTask(id));},
+    async reviewCandidate(id,candidateId,decision,text){return locked(id,async()=>{
+      const t=clone(current(id)),p=t.payload;
+      if(t.state!=="review"||p.workflow!=="memory-v1"||p.report_path)throw Error("只有尚未保存成果的待复核条目可以修改。");
+      const c=p.candidates.find(x=>x.id===candidateId);
+      if(!c||!["accepted","rejected","pending"].includes(decision))throw Error("请选择具体条目及复核结果。");
+      const content=typeof text==="string"?text.trim():c.text;
+      if(!content||content.length>100000)throw Error("条目内容须为1–100000字。");
+      c.text=content;c.version=hash(content);c.decision=decision;c.reviewed_at=decision==="pending"?null:new Date().toISOString();
+      p.body=reportBody(t);return save(t);
+    });},
+    async approveMemory(id,candidateId,{scope,expiresAt=null}){return locked(id,async()=>{
+      const t=current(id),c=t.payload.candidates?.find(x=>x.id===candidateId);
+      if(t.state!=="completed"||t.payload.workflow!=="memory-v1"||c?.decision!=="accepted")throw Error("先逐条复核并保存成果，再单独批准正式记忆。");
+      if(!scope?.trim())throw Error("请填写这条记忆的适用范围。");
+      if((await api.validate(id)).length)throw Error("来源已变化，不能沿用旧条目创建正式记忆；请重新提炼。");
+      if(hash(await vault.read(safeFile(t.payload.report_path)))!==t.payload.report_sha256)throw Error("成果已被修改，请重新提炼和复核。");
+      memories=(await processing.memory({operation:"approve",task_id:id,candidate_id:candidateId,scope:scope.trim(),expires_at:expiresAt})).entries;notify();return memories;
+    });},
+    async revokeMemory(id){return serial(async()=>{
+      const m=memories.find(x=>x.id===id);if(!m)throw Error("记忆不存在，请刷新。");
+      memories=(await processing.memory({operation:"revoke",id,expected_revision:m.revision})).entries;notify();
+    });},
+    async checkMemory(id){
+      const m=memories.find(x=>x.id===id);if(!m)throw Error("记忆不存在。");
+      if(m.state==="revoked")return {state:"revoked",message:"已撤销，保留历史记录。"};
+      if(m.expires_at&&new Date(m.expires_at)<=new Date())return {state:"expired",message:"已过期，需重新提炼和复核。"};
+      for(const source of m.sources){try{
+        const text=await vault.read(safeFile(source.path));
+        if(hash(text)!==source.sha256||Array.from(text).slice(source.start_codepoint,source.end_codepoint).join("")!==source.quote)return {state:"stale",message:"来源已变化或引用不匹配，需重新提炼："+source.path};
+      }catch{return {state:"stale",message:"来源已移走或删除："+source.path};}}
+      try{if(hash(await vault.read(safeFile(m.report_path)))!==m.report_sha256)return {state:"stale",message:"成果已修改，需重新复核。"};}catch{return {state:"stale",message:"成果已移走或删除。"};}
+      return {state:"current",message:"本次来源与成果版本一致 · 仍仅限本地使用。"};
+    },
     async approve(id,candidateIds){return locked(id,async()=>{
       const t=clone(current(id));if(t.state!=="completed"||t.payload.action!=="experience")throw Error("请先保存经验报告，再选择需要批准的条目。");
       if((await api.validate(id)).length)throw Error("来源已变化，经验需要重新提炼和复核。");
@@ -182,17 +226,23 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
       t=clone(current(id));t.payload.body=reportBody(t);await save(t);return publishTask(id);
     });},
     async open(relative){const file=safeFile(relative);const leaf=plugin.app.workspace.getLeaf("tab");await leaf.openFile(file,{active:true});await plugin.app.workspace.revealLeaf(leaf);},
-    async refresh(){await api.init();await serial(async()=>{tasks=(await processing.refinement({operation:"list"})).tasks;notify();});},
-    autoSettings(){return {...{enabled:false,folder:"",action:"experience",output:"MensLink/草稿",maxFiles:20},...(plugin.config.refinementAuto||{})};},
+    async refresh(){await api.init();await serial(async()=>{tasks=(await processing.refinement({operation:"list"})).tasks;if(processing.memory)memories=(await processing.memory({operation:"list"})).entries;notify();});},
+    autoSettings(){return {...{enabled:false,folder:"",action:"experience",output:"MensLink/草稿",maxFiles:20,waitSeconds:8,dailyLimit:20,startHour:0,endHour:24},...(plugin.config.refinementAuto||{})};},
     async configureAuto(value){
       if(value.enabled&&(!validPath(value.folder)||value.folder.startsWith("MensLink/草稿")||value.folder.startsWith("MensLink/报告")))throw Error("请选择有效输入目录，且不能是报告或草稿目录。");
       if(value.enabled&&(!vault.getAbstractFileByPath(value.folder)||vault.getAbstractFileByPath(value.folder) instanceof TFile))throw Error("输入目录不存在或选择的是文件。");
-      plugin.config.refinementAuto={enabled:!!value.enabled,folder:value.folder,action:["summary","experience"].includes(value.action)?value.action:"experience",output:"MensLink/草稿",maxFiles:Math.max(1,Math.min(20,Number(value.maxFiles)||20)),pendingPaths:[]};
-      await plugin.saveData(plugin.config);clearTimeout(autoTimer);dirty.clear();
+      if(value.enabled&&excluded(value.folder+"/probe.md"))throw Error("自动草稿仅监听原始输入目录，不能监听状态、报告或提炼成果。");
+      const bounded=(v,min,max,fallback)=>Number.isFinite(Number(v))?Math.max(min,Math.min(max,Math.floor(Number(v)))):fallback;
+      const startHour=bounded(value.startHour,0,23,0),endHour=bounded(value.endHour,1,24,24);
+      if(startHour>=endHour)throw Error("结束时刻须晚于开始时刻；跨午夜请拆分为白天时段。");
+      const pending=api.autoSettings().folder===value.folder?[...new Set([...dirty,...(api.autoSettings().pendingPaths||[])])].slice(0,500):[];
+      plugin.config.refinementAuto={enabled:!!value.enabled,folder:value.folder,action:[...Object.keys(distill.kinds),"summary","experience"].includes(value.action)?value.action:"experience",output:Object.hasOwn(distill.kinds,value.action)?"MensLink/提炼成果":"MensLink/草稿",maxFiles:bounded(value.maxFiles,1,20,20),waitSeconds:bounded(value.waitSeconds,8,3600,8),dailyLimit:bounded(value.dailyLimit,1,20,20),startHour,endHour,pendingPaths:pending};
+      await plugin.saveData(plugin.config);clearTimeout(autoTimer);dirty.clear();pending.forEach(p=>dirty.add(p));plugin.refinementAutoError="";if(value.enabled&&dirty.size)scheduleAuto();
     },
     changed(file){
       const a=api.autoSettings();if(closed||!a.enabled||!file?.path?.startsWith(a.folder+"/")||excluded(file.path)||!file.path.endsWith(".md"))return;
-      dirty.add(file.path);clearTimeout(autoTimer);autoTimer=setTimeout(()=>{void flushAuto().catch(e=>{plugin.refinementAutoError=e.message;notify();});},settleMs);
+      if(!dirty.has(file.path)&&dirty.size>=500){plugin.refinementAutoError="自动草稿积压已达500份，请先处理现有待办；本次变更未纳入。";notify();return;}
+      dirty.add(file.path);clearTimeout(autoTimer);scheduleAuto();
       plugin.config.refinementAuto.pendingPaths=[...dirty].slice(0,500);
       void plugin.saveData(plugin.config).catch(e=>{plugin.refinementAutoError="自动草稿范围未保存："+e.message;notify();});
     },
@@ -200,6 +250,11 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
   };
   async function publishTask(id){
       let t=clone(current(id));if(!["review","completed"].includes(t.state))throw Error("请等待任务完成并审阅草稿。");
+      if(t.payload.workflow==="memory-v1"){
+        const candidates=t.payload.candidates||[];
+        if(candidates.some(c=>c.decision==="pending"))throw Error("每条结果都需人工复核，请先逐条保留或排除。");
+        if(!candidates.some(c=>c.decision==="accepted"))throw Error("没有已保留的条目，不创建空成果；可取消本任务。");
+      }
       if((await api.validate(id)).length)throw Error("来源在处理后已变化，请新建任务复核；本次不会保存报告。");
       const target=t.payload.report_path||t.payload.output+"/"+id+".md";checked(target);
       const content=markdown(t),digest=hash(content);
@@ -226,11 +281,13 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
           while(!closed){
             let t=current(value.id);if(t.state!=="running")break;
             const p=t.payload;
-            if(p.index>=p.manifest.length){await serial(async()=>{const done=clone(current(t.id));if(closed||done.state!=="running")return;done.payload.body=reportBody(done);await save(done,"review");});break;}
+            if(p.index>=p.manifest.length){await serial(async()=>{const done=clone(current(t.id));if(closed||done.state!=="running")return;
+              if(done.payload.workflow==="memory-v1"){done.payload.candidates=distill.build(done.payload.items,done.payload.action);done.payload.candidate_limit_reached=done.payload.candidates.length>=100;}
+              done.payload.body=reportBody(done);await save(done,"review");});break;}
             const next=p.manifest[p.index],file=safeFile(next.path);
             if(file.stat.mtime!==next.mtime||file.stat.size!==next.size)throw Error("预检后来源已变化，请取消并重新选择范围："+next.path);
             const text=await vault.read(file);if(Buffer.byteLength(text,"utf8")>512*1024)throw Error("来源超过大小上限。");
-            let item=localItem(file,text,p);
+            let item=p.workflow==="memory-v1"?distill.extract(file.path,text):localItem(file,text,p);
             if(p.provider==="scenario"){
               const response=await processing.organization({action:p.action,provider:"scenario",sources:[{id:hash(file.path),name:file.basename||file.path,path:file.path,text}]});
               const suggestion=response.suggestions[0];item.category=suggestion?.category||"未分类";item.reason=suggestion?.reason||"场景预置分类";
@@ -247,14 +304,21 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
   async function flushAuto(){
     if(closed||!api.autoSettings().enabled)return;
     await api.init();const a=api.autoSettings(),paths=[...dirty].slice(0,a.maxFiles);
-    if(tasks.filter(t=>t.payload.automatic&&t.payload.created_at.slice(0,10)===new Date().toISOString().slice(0,10)).length>=20)throw Error("今天已生成20个自动草稿任务，剩余变更保留，下次打开后可继续。");
+    const now=new Date(),hour=now.getHours(),localDay=d=>new Date(d).toLocaleDateString("sv-SE");
+    if(hour<a.startHour||hour>=a.endHour){plugin.refinementAutoError="当前不在自动草稿运行时段，待办已保留。";notify();scheduleAuto(60000);return;}
+    if(tasks.filter(t=>t.payload.automatic&&localDay(t.payload.created_at)===localDay(now)).length>=a.dailyLimit){plugin.refinementAutoError="今日自动草稿已达 "+a.dailyLimit+" 个任务，待办保留，明日时段内继续。";notify();scheduleAuto(60000);return;}
     if(paths.length){
-      const pre=await api.preflight({kind:"selection",paths,label:"自动草稿 · "+a.folder});
+      const pre=await api.preflight({kind:"selection",paths,distillation:Object.hasOwn(distill.kinds,a.action),label:"自动草稿 · "+a.folder});
       pre.manifest=pre.manifest.filter(f=>!tasks.some(t=>!['failed','cancelled'].includes(t.state)&&t.payload.automatic&&t.payload.manifest.some(old=>old.path===f.path&&old.mtime===f.mtime&&old.size===f.size)));
       if(pre.manifest.length)await api.create(pre,{action:a.action,provider:"local",output:a.output,rules:"",automatic:true});
     }
     paths.forEach(p=>dirty.delete(p));plugin.config.refinementAuto.pendingPaths=[...dirty];await plugin.saveData(plugin.config);
-    if(dirty.size)autoTimer=setTimeout(()=>{void flushAuto().catch(e=>{plugin.refinementAutoError=e.message;notify();});},settleMs);
+    plugin.refinementAutoError="";notify();if(dirty.size)scheduleAuto();
+  }
+  function scheduleAuto(delay){
+    clearTimeout(autoTimer);
+    const wait=delay??(settleMs===8000?api.autoSettings().waitSeconds*1000:settleMs);
+    autoTimer=setTimeout(()=>{void flushAuto().catch(e=>{plugin.refinementAutoError=e.message;notify();});},wait);
   }
   plugin.register(()=>api.dispose());return api;
 }

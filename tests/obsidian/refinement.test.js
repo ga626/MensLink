@@ -13,7 +13,7 @@ function setup(t,count=2){
     async read(file){reads.push(file.path);return fs.readFileSync(path.join(vaultRoot,file.path),"utf8");},
     async create(p,text){fs.mkdirSync(path.dirname(path.join(vaultRoot,p)),{recursive:true});fs.writeFileSync(path.join(vaultRoot,p),text,{flag:"wx"});const file=new TFile(p);notes.set(p,file);return file;},
     async process(file,fn){const original=await this.read(file);const next=fn(original);fs.writeFileSync(path.join(vaultRoot,file.path),next,"utf8");return next;}};
-  const processing={refinement:async request=>call("refinement",request),organization:async()=>{throw Error("未授权模型");}};
+  const processing={refinement:async request=>call("refinement",request),memory:async request=>call("memory",request),organization:async()=>{throw Error("未授权模型");}};
   const plugin={config:{},register:()=>{},notifyCollection:()=>{},saveData:async()=>{},app:{vault,workspace:{getLeaf:()=>({openFile:async()=>{}}),revealLeaf:async()=>{}}}};
   const make=()=>createRefinementHost(plugin,{TFile,processing,checked:p=>assert.ok(p.startsWith("MensLink/")),settleMs:30,ensureFolder:async p=>fs.mkdirSync(path.join(vaultRoot,p),{recursive:true})});
   let host=make();t.after(()=>{host.dispose();fs.rmSync(root,{recursive:true,force:true});});
@@ -81,4 +81,81 @@ test("更新前经验草稿迁入独立任务，正文不丢失且重复导入�
   const s=setup(t);await s.seed();const text=await s.vault.read(s.notes.get("工作/资料1.md"));
   const review={sources:[{id:"old",path:"工作/资料1.md",text}],proposal:{action:"experience",provider:"scenario",title:"旧草稿",disclosure:"未调用模型",sections:[{heading:"保留编辑",body:"用户修改后的经验内容"}],evidence:[{source_id:"old",content_sha256:hash(text),quote:"问题"}],suggestions:[]}};
   const id=await s.host.importLegacy(review);assert.equal(s.host.tasks[0].state,"review");assert.match(s.host.tasks[0].payload.body,/用户修改后的经验内容/);assert.equal(await s.host.importLegacy(review),id);assert.equal(s.host.tasks.length,1);
+});
+
+async function modern(s,action,paths){
+  await s.host.init();
+  const pre=await s.host.preflight({kind:"selection",paths,includeReports:true,distillation:true,label:"合成报告"});
+  const task=await s.host.create(pre,{action,provider:"local",output:"MensLink/提炼成果",rules:""});
+  await until(()=>s.host.tasks.find(t=>t.id===task.id).state==="review");
+  return task.id;
+}
+test("报告输入显式预检才读取，派生成果防循环；跨报告标签和重复原句真实定位",async t=>{
+  const s=setup(t);const common="经验：发布前必须核对实际源码与制品身份。";
+  for(const name of ["甲","乙"])await s.vault.create("MensLink/报告/"+name+".md","# 合成报告 "+name+"\n\n#发布复核\n\n😀 "+common+"\n");
+  await s.vault.create("MensLink/提炼成果/自身.md","不得递归");
+  const pre=await s.host.preflight({kind:"vault",includeReports:true,distillation:true,label:"合成"});assert.equal(pre.manifest.length,2);assert.equal(pre.skipped.length,1);assert.equal(s.reads.length,0);
+  const id=await modern(s,"relations",pre.manifest.map(f=>f.path)),p=s.host.tasks.find(t=>t.id===id).payload;
+  assert.ok(p.candidates.length>=1);assert.ok(p.candidates.some(c=>c.sources.length===2));assert.ok(p.candidates.every(c=>c.decision==="pending"));
+  for(const c of p.candidates)for(const e of c.sources){const text=await s.vault.read(s.notes.get(e.path));assert.equal(Array.from(text).slice(e.start_codepoint,e.end_codepoint).join(""),e.quote);assert.equal(e.sha256,hash(text));}
+  await assert.rejects(s.host.publish(id),/每条/);assert.equal(s.call("memory",{operation:"list"}).entries.length,0);
+  assert.ok(!s.host.notes("",true).some(f=>f.path.includes("提炼成果")));
+});
+test("逐条复核、保存成果与正式记忆三步分离；具体版本、范围、过期和撤销耐久保留",async t=>{
+  const s=setup(t);await s.vault.create("项目/合成.md","# 合成\n\n问题：先前未核对原件。\n措施：发布前确认实际身份。\n");
+  const id=await modern(s,"memory",["项目/合成.md"]),items=s.host.tasks.find(t=>t.id===id).payload.candidates;
+  assert.equal(items.length,2);
+  await assert.rejects(s.host.approveMemory(id,items[0].id,{scope:"发布"}),/先逐条复核/);
+  await s.host.reviewCandidate(id,items[0].id,"accepted","人工复核：发布前核对实际原件。");
+  await assert.rejects(s.host.publish(id),/每条/);
+  await s.host.reviewCandidate(id,items[1].id,"rejected");
+  const report=await s.host.publish(id);assert.ok(s.notes.has(report));assert.equal(s.host.memories.length,0);
+  assert.match(await s.vault.read(s.notes.get(report)),/人工复核：发布前核对实际原件/);
+  assert.doesNotMatch(await s.vault.read(s.notes.get(report)),/措施：发布前确认实际身份/);
+  await assert.rejects(s.host.approveMemory(id,items[0].id,{scope:""}),/适用范围/);
+  await assert.rejects(s.host.approveMemory(id,items[1].id,{scope:"发布"}),/先逐条复核/);
+  await s.host.approveMemory(id,items[0].id,{scope:"本项目发布前",expiresAt:"2099-01-01T00:00:00.000Z"});
+  await s.host.approveMemory(id,items[0].id,{scope:"本项目发布前",expiresAt:"2099-01-01T00:00:00.000Z"});
+  assert.throws(()=>s.call("memory",{operation:"approve",task_id:id,candidate_id:items[0].id,scope:"项目",expires_at:"2000-01-01T00:00:00Z"}),/invalid_argument/);
+  assert.equal(s.host.memories.length,1);assert.equal(s.host.memories[0].agent_allowed,false);
+  let restored=await s.restart();const m=restored.memories[0];assert.equal(m.version,hash("人工复核：发布前核对实际原件。"));assert.equal((await restored.checkMemory(m.id)).state,"current");
+  await restored.revokeMemory(m.id);assert.equal(restored.memories[0].state,"revoked");
+  assert.throws(()=>s.call("memory",{operation:"revoke",id:m.id,expected_revision:1}),/memory_changed/);
+  restored=await s.restart();assert.equal(restored.memories[0].state,"revoked");assert.equal((await restored.checkMemory(m.id)).state,"revoked");
+  await assert.rejects(restored.approveMemory(id,items[0].id,{scope:"本项目发布前",expiresAt:"2099-01-01T00:00:00.000Z"}),/memory_changed/);
+  assert.ok(s.notes.has(report));
+});
+test("没有关联时不虚构；来源及成果人改阻止正式记忆批准并能检测旧记忆失效",async t=>{
+  const s=setup(t);await s.vault.create("项目/一.md","# 合成\n\n经验：先核对来源再发布。\n");
+  const empty=await modern(s,"relations",["项目/一.md"]);assert.equal(s.host.tasks.find(t=>t.id===empty).payload.candidates.length,0);
+  await assert.rejects(s.host.publish(empty),/没有已保留/);
+  const id=await modern(s,"lessons",["项目/一.md"]),c=s.host.tasks.find(t=>t.id===id).payload.candidates[0];
+  await s.host.reviewCandidate(id,c.id,"accepted");const report=await s.host.publish(id);
+  await s.host.approveMemory(id,c.id,{scope:"合成发布"});
+  await s.vault.process(s.notes.get("项目/一.md"),text=>text+"\n😀 来源更新");
+  assert.equal((await s.host.checkMemory(s.host.memories[0].id)).state,"stale");
+  await assert.rejects(s.host.approveMemory(id,c.id,{scope:"合成发布"}),/来源已变化/);
+  const second=await modern(s,"lessons",["项目/一.md"]),d=s.host.tasks.find(t=>t.id===second).payload.candidates[0];
+  await s.host.reviewCandidate(second,d.id,"accepted");const newer=await s.host.publish(second);
+  await s.vault.process(s.notes.get(newer),text=>text+"\n人工编辑");
+  await assert.rejects(s.host.approveMemory(second,d.id,{scope:"合成发布"}),/成果已被修改/);
+  assert.ok(s.notes.has(report));
+});
+test("本地综合四类均有真实候选；小批量上限及自动时段、每日上限生效",async t=>{
+  const s=setup(t);await s.vault.create("输入/合成.md","# 合成\n\n问题：必须先核对资料。\n结果：避免覆盖原件。\n");
+  const id=await modern(s,"synthesis",["输入/合成.md"]);assert.equal(s.host.tasks.find(t=>t.id===id).payload.candidates.length,1);
+  const pre=await s.host.preflight({kind:"folder",folder:"输入",distillation:true,label:"输入"});
+  await assert.rejects(s.host.create({...pre,manifest:Array(51).fill(pre.manifest[0])},{action:"memory",provider:"local",output:"MensLink/提炼成果"}),/50份/);
+  await assert.rejects(s.host.configureAuto({enabled:true,folder:"输入",startHour:20,endHour:10}),/结束时刻/);
+  await s.host.configureAuto({enabled:true,folder:"输入",action:"memory",dailyLimit:1,startHour:0,endHour:24,maxFiles:1,waitSeconds:8});
+  assert.equal(s.host.autoSettings().dailyLimit,1);s.host.changed(s.notes.get("输入/合成.md"));
+  await until(()=>s.host.tasks.some(t=>t.payload.automatic&&t.state==="review"));
+  assert.equal(s.host.tasks.filter(t=>t.payload.automatic).length,1);assert.equal(s.host.memories.length,0);
+  await s.vault.process(s.notes.get("输入/合成.md"),x=>x+"\n经验：第二次变更。");s.host.changed(s.notes.get("输入/合成.md"));
+  await until(()=>/今日自动草稿/.test(s.plugin.refinementAutoError||""));assert.equal(s.host.tasks.filter(t=>t.payload.automatic).length,1);assert.equal(s.host.autoSettings().pendingPaths.length,1);
+  await s.host.configureAuto({enabled:false,folder:"输入"});
+  const hour=new Date().getHours(),startHour=hour===0?1:0,endHour=hour===0?2:hour;
+  await s.host.configureAuto({enabled:true,folder:"输入",action:"memory",startHour,endHour});
+  s.host.changed(s.notes.get("输入/合成.md"));await until(()=>/不在自动草稿运行时段/.test(s.plugin.refinementAutoError||""));
+  assert.equal(s.host.tasks.filter(t=>t.payload.automatic).length,1);
 });

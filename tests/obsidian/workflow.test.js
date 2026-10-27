@@ -180,3 +180,26 @@ test("默认添加回到右栏收集，显式中栏入口保留同一份待加�
  await p.beginCollect();assert.equal(p.assistantUI.page,"import");assert.equal(p.collectionAdding,false);assert.equal(p.assistantUI.taskId,"keep");
  await p.beginCollect("center");assert.equal(p.collectionAdding,true);assert.equal(p.prototypeState.items[0].name,"未加入资料");assert.deepEqual(calls,["assistant","collection"]);
 });
+
+test("提炼与记忆建议发现先预检再创建，修改目录后旧确认失效",async()=>{
+ const root=surface(),calls=[],state=RefinementUI.defaults();
+ const plugin={refinementUI:state,config:{},Refinement:{tasks:[],memories:[],autoSettings:()=>({enabled:false}),async preflight(scope){calls.push(["preflight",scope]);return {scope,manifest:[{path:"MensLink/报告/合成.md"}],bytes:100,skipped:[],message:"不读正文",blocked:false};},async create(pre,options){calls.push(["create",pre,options]);return {id:"new-memory-task"};}},notifyCollection(){root.replaceChildren();RefinementUI.render(root,this);}};
+ plugin.notifyCollection();assert.equal(calls.length,0);assert.match(text(root),/建议发现|待复核|成果|记忆/);
+ await button(root,"预检报告范围").events.click();assert.equal(calls[0][1].includeReports,true);assert.equal(calls.length,1);
+ const stale=button(root,"确认范围，生成待复核草稿");
+ const folder=nodes(root).find(n=>n.tag==="input"&&n.dataset.focus==="refinement-报告所在目录");folder.value="另一组";folder.events.input();
+ await stale.events.click();assert.match(text(root),/范围已变化/);assert.equal(calls.length,1);
+ await button(root,"预检报告范围").events.click();await button(root,"确认范围，生成待复核草稿").events.click();
+ assert.equal(calls.filter(c=>c[0]==="create").length,1);assert.equal(calls.at(-1)[2].provider,"local");assert.equal(calls.at(-1)[2].output,"MensLink/提炼成果");
+});
+test("每条复核独立持久化；未确认编辑不能保存，成果保存后不自动批准记忆",async()=>{
+ const root=surface(),calls=[],state=RefinementUI.defaults(),task={id:"review-one",state:"review",payload:{workflow:"memory-v1",action:"memory",title:"合成候选",scope:{label:"合成范围"},manifest:[{path:"测试.md"}],items:[{path:"测试.md"}],index:1,excluded:0,disclosure:"本地处理",candidates:[{id:"c1",kind:"memory",title:"经验",text:"原文经验",decision:"pending",sources:[{path:"测试.md",quote:"原文经验",start_codepoint:0,end_codepoint:4}]}]}};
+ Object.assign(state,{page:"detail",taskId:task.id});
+ const plugin={refinementUI:state,config:{},Refinement:{tasks:[task],memories:[],async reviewCandidate(id,cid,decision,text){calls.push(["review",cid,decision,text]);task.payload.candidates[0]={...task.payload.candidates[0],decision,text};},async publish(){calls.push(["publish"]);task.state="completed";task.payload.report_path="MensLink/提炼成果/合成.md";return task.payload.report_path;}},notifyCollection(){root.replaceChildren();RefinementUI.render(root,this);}};
+ plugin.notifyCollection();assert.equal(button(root,"保存已复核成果到 Obsidian").disabled,true);
+ await button(root,"保留此条").events.click();assert.deepEqual(calls[0],["review","c1","accepted","原文经验"]);
+ const editor=nodes(root).find(n=>n.tag==="textarea");editor.value="尚未确认的修改";editor.events.input();
+ await button(root,"保存已复核成果到 Obsidian").events.click();assert.equal(calls.length,1);assert.match(text(root),/请先确认每条编辑/);
+ await button(root,"保留此条").events.click();await button(root,"保存已复核成果到 Obsidian").events.click();
+ assert.equal(task.state,"completed");assert.equal(plugin.Refinement.memories.length,0);assert.match(text(root),/把此条加入正式记忆/);assert.ok(button(root,"确认批准这条记忆"));assert.equal(calls.filter(c=>c[0]==="publish").length,1);
+});

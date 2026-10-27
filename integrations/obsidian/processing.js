@@ -13,7 +13,7 @@ function createProcessing(plugin) {
     const config=plugin.config;
     return new Promise((resolve,reject)=>{
       cancelled=false;
-      const args=[operation,"--request","-"];if(["collection","refinement","collection-queue"].includes(operation))args.push("--data-root",config.dataRoot);
+      const args=[operation,"--request","-"];if(["collection","refinement","collection-queue","memory"].includes(operation))args.push("--data-root",config.dataRoot);
       const running=execFile(path.join(config.candidateRoot,"cli/menslink.exe"),args,{
         windowsHide:true,encoding:"utf8",timeout:30000,maxBuffer:32*1024*1024,
         env:{...process.env,DOTNET_ROOT:config.runtimeRoot,DOTNET_ROOT_X64:config.runtimeRoot}
@@ -28,6 +28,6 @@ function createProcessing(plugin) {
     });
   }
   function enqueue(operation,payload){const next=tail.then(()=>run(operation,payload));tail=next.catch(()=>{});return next;}
-  return {prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),organization:payload=>enqueue("organization-proposal",payload),refinement:payload=>enqueue("refinement",payload),queue:payload=>enqueue("collection-queue",payload),cancel(){cancelled=true;child?.kill();}};
+  return {prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),organization:payload=>enqueue("organization-proposal",payload),refinement:payload=>enqueue("refinement",payload),memory:payload=>enqueue("memory",payload),queue:payload=>enqueue("collection-queue",payload),cancel(){cancelled=true;child?.kill();}};
 }
 module.exports={createProcessing};

@@ -388,6 +388,22 @@
     {
       "path": "tests/obsidian/collection-queue.test.js",
       "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/distillation.js",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/MemoryContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/MemoryStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0008-local-refinement-memory.md",
+      "kind": "file"
     }
   ],
   "inherited_documents": [
