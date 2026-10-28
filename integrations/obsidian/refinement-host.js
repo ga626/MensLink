@@ -120,7 +120,7 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
       if(modern&&(preflight.manifest.length>50||preflight.bytes>2*1024*1024))throw Error("本地提炼每批最多50份 / 2 MiB，请缩小范围。");
       if(modern&&options.provider!=="local")throw Error("本轮提炼与记忆只使用本地处理，不调用付费 AI。");
       if(!(modern?["MensLink/提炼成果"]:OUTPUTS.slice(0,2)).includes(options.output))throw Error("请选择独立的草稿或报告目录。");
-      const payload={...clone(options),scope:preflight.scope,manifest:preflight.manifest,excluded:preflight.skipped.length,skipped:preflight.skipped.slice(0,80),index:0,items:[],approvals:[],applied:{},
+      const payload={...clone(options),vault_root:vault.adapter.getBasePath(),scope:preflight.scope,manifest:preflight.manifest,excluded:preflight.skipped.length,skipped:preflight.skipped.slice(0,80),index:0,items:[],approvals:[],applied:{},
         title:options.title?.trim().slice(0,120)||labels[options.action]+" · "+new Date().toLocaleDateString("zh-CN"),rules:String(options.rules||"").slice(0,10000),
         created_at:new Date().toISOString(),disclosure:options.provider==="local"?"本地原文整理 · 未调用模型。每篇最多1600字摘录，经验最多6行／1200字；关键词分类供你审阅，不代表语义推理或已验证经验。":"场景预置响应 · 未调用模型，仅匹配合成资料正文。"};
       if(modern){
@@ -159,7 +159,7 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
       return save(t);});},
     async validate(id){
       const t=current(id);const changed=[];
-      for(const item of t.payload.items){try{if(hash(await vault.read(safeFile(item.path)))!==item.sha256)changed.push(item.path);}catch{changed.push(item.path);}}
+      for(const item of t.payload.items){try{if(hash(await vault.read(safeFile(item.path)))!==item.sha256||(item.source_id&&!(await processing.catalog({operation:"validate",source_id:item.source_id,revision_id:item.revision_id})).current))changed.push(item.path);}catch{changed.push(item.path);}}
       return changed;
     },
     async publish(id){return locked(id,()=>publishTask(id));},
@@ -181,12 +181,16 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
       if(hash(await vault.read(safeFile(t.payload.report_path)))!==t.payload.report_sha256)throw Error("成果已被修改，请重新提炼和复核。");
       memories=(await processing.memory({operation:"approve",task_id:id,candidate_id:candidateId,scope:scope.trim(),expires_at:expiresAt})).entries;notify();return memories;
     });},
+    async refreshMemories(){if(processing.memory){const snapshot=await processing.memory({operation:"list"});if(!closed){memories=snapshot.entries;notify();}}},
     async revokeMemory(id){return serial(async()=>{
       const m=memories.find(x=>x.id===id);if(!m)throw Error("记忆不存在，请刷新。");
       memories=(await processing.memory({operation:"revoke",id,expected_revision:m.revision})).entries;notify();
     });},
     async checkMemory(id){
+      memories=(await processing.memory({operation:"list"})).entries;notify();
       const m=memories.find(x=>x.id===id);if(!m)throw Error("记忆不存在。");
+      if(m.validity==="stale")return {state:"stale",message:"来源修订、授权或成果已失效，需重新提炼。"};
+      if(m.validity==="legacy_unverified")return {state:"stale",message:"历史记忆尚未绑定统一修订，请重新提炼；原记录保留。"};
       if(m.state==="revoked")return {state:"revoked",message:"已撤销，保留历史记录。"};
       if(m.expires_at&&new Date(m.expires_at)<=new Date())return {state:"expired",message:"已过期，需重新提炼和复核。"};
       for(const source of m.sources){try{
@@ -240,6 +244,10 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
       await plugin.saveData(plugin.config);clearTimeout(autoTimer);dirty.clear();pending.forEach(p=>dirty.add(p));plugin.refinementAutoError="";if(value.enabled&&dirty.size)scheduleAuto();
     },
     changed(file){
+      if(!closed&&file?.path&&memories.some(m=>m.state==="approved"&&(m.report_path===file.path||m.sources.some(s=>s.path===file.path)))){
+        memories=memories.map(m=>m.state==="approved"?{...m,validity:"unchecked"}:m);notify();
+        void api.refreshMemories().catch(e=>{plugin.refinementLoadError="记忆有效性核对失败："+e.message;notify();});
+      }
       const a=api.autoSettings();if(closed||!a.enabled||!file?.path?.startsWith(a.folder+"/")||excluded(file.path)||!file.path.endsWith(".md"))return;
       if(!dirty.has(file.path)&&dirty.size>=500){plugin.refinementAutoError="自动草稿积压已达500份，请先处理现有待办；本次变更未纳入。";notify();return;}
       dirty.add(file.path);clearTimeout(autoTimer);scheduleAuto();
@@ -256,7 +264,7 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
         if(!candidates.some(c=>c.decision==="accepted"))throw Error("没有已保留的条目，不创建空成果；可取消本任务。");
       }
       if((await api.validate(id)).length)throw Error("来源在处理后已变化，请新建任务复核；本次不会保存报告。");
-      const target=t.payload.report_path||t.payload.output+"/"+id+".md";checked(target);
+      const target=t.payload.report_path||t.payload.output+"/"+t.payload.title.replace(/[\\/:*?"<>|#^[\]\r\n]/g,"-").slice(0,65)+"-"+id.slice(0,8)+".md";checked(target);
       const content=markdown(t),digest=hash(content);
       if(t.payload.report_path && digest!==t.payload.report_sha256)throw Error("报告保存版本已变化，请保留原文件并新建任务。");
       // 先记录写入意图；文件已写但进程退出时，重试核对同一内容，绝不覆盖用户改动。
@@ -288,6 +296,11 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
             if(file.stat.mtime!==next.mtime||file.stat.size!==next.size)throw Error("预检后来源已变化，请取消并重新选择范围："+next.path);
             const text=await vault.read(file);if(Buffer.byteLength(text,"utf8")>512*1024)throw Error("来源超过大小上限。");
             let item=p.workflow==="memory-v1"?distill.extract(file.path,text):localItem(file,text,p);
+            if(processing.catalog){
+              const snapshot=await processing.catalog({operation:"capture",task_id:t.id,vault_root:vault.adapter.getBasePath(),note_path:file.path,expected_sha256:hash(text)});
+              item.source_id=snapshot.source_id;item.revision_id=snapshot.revision_id;
+              for(const evidence of [...(item.excerpts||[]),...(item.lessons||[])])Object.assign(evidence,{source_id:snapshot.source_id,revision_id:snapshot.revision_id});
+            }
             if(p.provider==="scenario"){
               const response=await processing.organization({action:p.action,provider:"scenario",sources:[{id:hash(file.path),name:file.basename||file.path,path:file.path,text}]});
               const suggestion=response.suggestions[0];item.category=suggestion?.category||"未分类";item.reason=suggestion?.reason||"场景预置分类";

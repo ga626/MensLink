@@ -2,6 +2,7 @@
 const {labels,states}=require("./refinement-host");
 const {kinds}=require("./distillation");
 const defaults=()=>({page:"tasks",filter:"discover",action:"lessons",provider:"local",scope:"notes",folder:"MensLink/收集/已整理",paths:[],query:"",title:"",rules:"项目复盘：复盘,教训,问题\n操作方法：步骤,教程,配置\n学习资料：学习,课程,知识",output:"MensLink/报告",preflight:null,error:"",feedback:"",busy:false,taskId:null,edits:null,approvals:[],discoveryFolder:"MensLink/报告",discoveryAction:"relations",discoveryPre:null,candidateEdits:{},memoryDrafts:{},memoryChecks:{},memoryQuery:""});
+const activeMemory=m=>m.state==="approved"&&(!m.validity||m.validity==="current")&&(!m.expires_at||new Date(m.expires_at)>new Date());
 function element(doc,parent,tag,text,cls=""){const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;parent.append(n);return n;}
 function render(parent,plugin){
   const doc=parent.ownerDocument,e=(p,t,text,c)=>element(doc,p,t,text,c),state=plugin.refinementUI||(plugin.refinementUI=defaults()),host=plugin.Refinement;
@@ -24,7 +25,7 @@ function render(parent,plugin){
     const tabs=e(root,"div",undefined,"mlf-tabs");
     const groups={review:t=>t.state==="review",active:t=>["queued","running","paused","failed","cancelled"].includes(t.state),completed:t=>t.state==="completed"};
     tabs.setAttribute("aria-label","提炼与记忆工作区");
-    for(const[id,title]of[["discover","建议发现"],["review","待复核"],["completed","成果"],["memory","记忆"],["active","任务进度"]]){const count=groups[id]?host.tasks.filter(groups[id]).length:id==="memory"?(host.memories||[]).filter(m=>m.state==="approved").length:null;const b=button(tabs,title+(count===null?"":" "+count),()=>{state.filter=id;state.feedback="";});b.setAttribute("aria-pressed",String(state.filter===id));}
+    for(const[id,title]of[["discover","建议发现"],["review","待复核"],["completed","成果"],["memory","有效记忆"],["active","任务进度"]]){const count=groups[id]?host.tasks.filter(groups[id]).length:id==="memory"?(host.memories||[]).filter(activeMemory).length:null;const b=button(tabs,title+(count===null?"":" "+count),async()=>{state.filter=id;state.feedback="";if(id==="memory")await host.refreshMemories?.();});b.setAttribute("aria-pressed",String(state.filter===id));}
     if(state.filter==="discover"){discovery();return;}
     if(state.filter==="memory"){memories();return;}
     const visible=host.tasks.filter(groups[state.filter]);
@@ -68,13 +69,14 @@ function render(parent,plugin){
   }
   function memories(){
     e(root,"h3","经你批准的正式记忆");note("保留具体内容版本、适用范围与原文证据。仅本地使用；不会自动改规则，也不会通过 MCP 开放。");
+    choose(root,"记忆范围",state.memoryFilter||"active",[["active","有效记忆"],["history","失效与待核对记录"],["all","全部记录"]],value=>state.memoryFilter=value);
     field(root,"搜索记忆",state.memoryQuery||"",value=>{state.memoryQuery=value;draw();}).type="search";
     const list=e(root,"div");
-    function draw(){list.replaceChildren();const entries=(host.memories||[]).filter(m=>(m.title+" "+m.text+" "+m.scope).toLowerCase().includes((state.memoryQuery||"").toLowerCase()));
+    function draw(){list.replaceChildren();const entries=(host.memories||[]).filter(m=>state.memoryFilter==="all"||((state.memoryFilter||"active")==="active"?activeMemory(m):!activeMemory(m))).filter(m=>(m.title+" "+m.text+" "+m.scope).toLowerCase().includes((state.memoryQuery||"").toLowerCase()));
       if(!entries.length)note("还没有匹配记忆。先在成果中选择一条内容，填写适用范围，再明确批准。",list);
       for(const m of entries){const row=e(list,"article",undefined,"mlr-memory");e(row,"h3",m.title);e(row,"p",m.text,"mlr-quote");
         const expired=m.expires_at&&new Date(m.expires_at)<=new Date(),check=state.memoryChecks?.[m.id];
-        note((m.state==="revoked"?"已撤销":expired?"已过期":"已批准 · 当前来源尚需核对")+" · "+m.scope,row);note("批准于 "+new Date(m.approved_at).toLocaleString("zh-CN")+"；有效期："+(m.expires_at?new Date(m.expires_at).toLocaleString("zh-CN"):"长期保留，使用前核对来源"),row);
+        note((m.state==="revoked"?"已撤销":expired?"已过期":m.validity==="stale"?"来源或成果已失效":m.validity==="legacy_unverified"?"历史记录 · 待重新提炼":m.validity==="unchecked"?"来源变更 · 等待核对":"已批准 · 本次来源核对有效")+" · "+m.scope,row);note("批准于 "+new Date(m.approved_at).toLocaleString("zh-CN")+"；有效期："+(m.expires_at?new Date(m.expires_at).toLocaleString("zh-CN"):"长期保留，使用前核对来源"),row);
         if(check)note(check.message,row);
         const actions=e(row,"div",undefined,"mlr-actions");button(actions,"查看成果",()=>host.open(m.report_path));
         if(m.state!=="revoked"){button(actions,"核对来源版本",async()=>{state.memoryChecks=state.memoryChecks||{};state.memoryChecks[m.id]=await host.checkMemory(m.id);});button(actions,"撤销记忆",()=>{state.revokeId=m.id;});}
@@ -157,10 +159,10 @@ function render(parent,plugin){
     if(t.state==="completed"){
       button(actions,"打开报告",()=>host.open(p.report_path),true);note("报告位置："+p.report_path);
       if(p.action==="experience"){
-        e(root,"h3","经验候选");note("保存报告后仍是候选。只批准你核对过的具体条目；正文或来源改变后需要重新提炼。批准记录留在本地任务中，尚不向 Codex 开放。");
+        e(root,"h3","经验候选");note("保存报告后仍是候选。只批准你核对过的具体条目；正文或来源改变后需要重新提炼。这是旧任务的经验复核记录，不会加入正式记忆；如需正式记忆，请新建记忆候选任务。");
         const candidates=p.items.filter(x=>x.candidate);if(!candidates.length)note("没有明确的经验候选。不会为了填满页面而编造内容。");
         for(const item of candidates){const c=item.candidate,approved=p.approvals.some(a=>a.id===c.id),row=e(root,"section",undefined,"mlr-candidate");const l=e(row,"label",undefined,"mlr-check"),check=e(l,"input");check.type="checkbox";check.disabled=approved||state.busy;check.checked=approved||state.approvals.includes(c.id);check.addEventListener("change",()=>{state.approvals=check.checked?[...state.approvals,c.id]:state.approvals.filter(x=>x!==c.id);});e(l,"span",c.id+" · "+(approved?"已批准此版本":"待批准"));e(row,"p",c.text,"mlr-quote");note(item.path,row);}
-        if(candidates.length)button(root,"批准所选经验",async()=>{if(!state.approvals.length)throw Error("请先勾选已经核对的经验。");const n=await host.approve(t.id,state.approvals);state.approvals=[];state.feedback="本任务已批准 "+n+" 条具体版本。来源或报告变化后需重新复核。";});
+        if(candidates.length)button(root,"确认所选旧经验（不加入记忆）",async()=>{if(!state.approvals.length)throw Error("请先勾选已经核对的经验。");const n=await host.approve(t.id,state.approvals);state.approvals=[];state.feedback="本任务已批准 "+n+" 条具体版本。来源或报告变化后需重新复核。";});
       }
       const report=e(root,"details");e(report,"summary","查看保存的报告内容");e(report,"pre",p.body,"mlr-quote");
     }
@@ -173,7 +175,8 @@ function render(parent,plugin){
     if(p.candidate_limit_reached)note("本批已达到100条候选上限。其余线索未纳入，请缩小范围另建任务。");
     if(!candidates.length)note("没有找到符合本地规则的线索。可选择其他类型或范围；本次不会编造内容或生成空成果。");
     state.candidateEdits=state.candidateEdits||{};state.memoryDrafts=state.memoryDrafts||{};
-    for(const c of candidates){
+    choose(root,"显示条目",state.candidateFilter||"all",[["all","全部候选"],["pending","仅待复核"],["accepted","已保留"],["rejected","已排除"]],v=>state.candidateFilter=v);
+    for(const c of candidates.filter(c=>!state.candidateFilter||state.candidateFilter==="all"||c.decision===state.candidateFilter)){
       const row=e(root,"article",undefined,"mlr-review-item");row.dataset.candidateId=c.id;
       e(row,"h3",c.title);note(kinds[c.kind]+" · "+({pending:"待复核",accepted:"已保留",rejected:"已排除"})[c.decision],row);
       const key=t.id+":"+c.id;
@@ -201,7 +204,7 @@ function render(parent,plugin){
     }
     if(t.state==="review"){
       note("编辑后请对该条再次点击保留或排除。逐条复核完成后，保存已保留内容为普通 Markdown。");
-      button(root,"保存已复核成果到 Obsidian",async()=>{if(candidates.some(c=>state.candidateEdits[t.id+":"+c.id]!==c.text))throw Error("请先确认每条编辑。");const report=await host.publish(t.id);state.feedback="已保存 "+report+"；没有自动创建正式记忆。";},true,!!pending||!accepted);
+      button(root,"保存已复核成果到 Obsidian",async()=>{if(candidates.some(c=>state.candidateEdits[t.id+":"+c.id]!==undefined&&state.candidateEdits[t.id+":"+c.id]!==c.text))throw Error("请先确认每条编辑。");const report=await host.publish(t.id);state.feedback="已保存 "+report+"；没有自动创建正式记忆。";},true,!!pending||!accepted);
     }else button(root,"打开成果笔记",()=>host.open(p.report_path),true);
   }
 }

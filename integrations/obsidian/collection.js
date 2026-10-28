@@ -25,7 +25,8 @@ function mount(container,plugin,setIcon){
   if(adding){adding.dispose();adding=null;addingHolder=null;}
   const layers=el(root,"nav","mlc-filters");layers.setAttribute("aria-label","工作层面");
   for(const[v,t]of[["input","外部输入"],["refinement","提炼与记忆"]]){const b=button(layers,t,null,()=>{prefs.filter=v==="refinement"?"refinement":"pending";selected.clear();save();render();});b.setAttribute("aria-pressed",String(v==="refinement"?prefs.filter==="refinement":prefs.filter!=="refinement"));}
-  if(prefs.filter!=="refinement"){const tabs=el(root,"nav","mlc-filters");tabs.setAttribute("aria-label","整理进度");for(const[v,t]of[["pending","待整理"],["organized","已整理"],["failed","整理失败"]]){const count=all.filter(x=>category(x)===v).length;const b=button(tabs,t+" "+count,null,()=>{prefs.filter=v;selected.clear();save();render();});b.setAttribute("aria-pressed",String(prefs.filter===v));}}
+  if(prefs.filter!=="refinement"){const tabs=el(root,"nav","mlc-filters");tabs.setAttribute("aria-label","整理进度");for(const[v,t]of[["pending","待整理"],["organized","已整理"],["failed","整理失败"],["search","搜索正文"]]){const count=all.filter(x=>category(x)===v).length;const b=button(tabs,t+(v==="search"?"":" "+count),null,()=>{prefs.filter=v;selected.clear();save();render();});b.setAttribute("aria-pressed",String(prefs.filter===v));}}
+  if(prefs.filter==="search"){const content=el(root,"main","mlc-content");content.dataset.page="search";renderSearch(content);restoreFocus(focused);return;}
   if(prefs.filter==="refinement"){const content=el(root,"main","mlc-content");content.dataset.page=prefs.filter;plugin.RefinementUI.render(content,plugin);content.scrollTop=scroll;restoreFocus(focused);return;}
   if(prefs.filter==="pending"){const queueBar=el(root,"div","mlc-queue-controls"),n=active().length;
   button(queueBar,"全部继续"+(n?" ("+n+")":""),"play",()=>act(startAll),actionBusy||!n&&!Q.paused);
@@ -67,6 +68,8 @@ function mount(container,plugin,setIcon){
   if(p&&["running","paused","queued"].includes(s)){const progress=el(text,"progress");progress.max=Math.max(1,p.manifest?.length||1);if(p.manifest)progress.value=p.cursor;progress.setAttribute("aria-label",x.input.name+"整理进度");}
   if(s==="failed")el(text,"p","mlc-failure-summary",p.failures[0]?.reason||"处理未完成");
   const actions=el(line,"div","mlc-row-actions");
+  if(s==="completed")button(actions,"检查原件更新","refresh-cw",()=>act(()=>Q.start([x])),actionBusy);
+  if(s==="legacy_completed")button(actions,"重新核验并索引","search",()=>act(()=>Q.start([x])),actionBusy);
   if(s==="legacy_pending"||s==="stopped")button(actions,s==="stopped"?"重新整理":"开始整理","play",()=>act(()=>Q.start([x])),actionBusy);
   if(["queued","running"].includes(s))button(actions,"暂停","pause",()=>act(()=>Q.control(job.id,"pause")),actionBusy);
   if(s==="paused")button(actions,"继续","play",()=>act(()=>Q.control(job.id,"resume")),actionBusy||Q.paused);
@@ -83,6 +86,28 @@ function mount(container,plugin,setIcon){
   const more=el(detail,"div","mlc-row-actions");if(job&&!['completed','failed','stopped'].includes(s))button(more,"停止任务","square",()=>act(()=>Q.control(job.id,"stop")),actionBusy);if(["file","url"].includes(x.input.kind))button(more,"打开原件","external-link",()=>plugin.Host.openSource(x));
   if(["completed","failed","stopped","legacy_completed"].includes(s))button(more,"删除任务记录","trash-2",()=>{deleting.add(x.id);render();},actionBusy);
   if(deleting.has(x.id)){const confirm=el(detail,"div","mlc-confirm");el(confirm,"span","","只删除任务记录，原件和笔记保留。确定删除？");button(confirm,"确认删除",null,()=>act(async()=>{await Q.forget(x);deleting.delete(x.id);selected.delete(x.id);}),actionBusy);button(confirm,"保留记录",null,()=>{deleting.delete(x.id);render();});}
+ }
+ function renderSearch(parent){
+  const state=ui.catalog||(ui.catalog={query:"",hits:[],hit:null,error:"",busy:false});
+  el(parent,"h2","","搜索已入库正文");el(parent,"p","mlc-muted","本地字面检索，不调用 AI。搜索当前版本；固定引用保留原版本，撤销后不可取回。历史收集记录不会自动扫描，需显式重新核验并索引。");
+  const form=el(parent,"form","mlc-controls"),input=el(form,"input","mlc-search");input.type="search";input.value=state.query;input.placeholder="输入正文关键词，或粘贴 menslink: 固定引用";input.setAttribute("aria-label","搜索已入库正文");input.dataset.focus="catalog-query";
+  async function run(fn){if(state.busy)return;state.busy=true;state.error="";render();try{await fn();}catch(e){state.error=e.message;}finally{state.busy=false;render();}}
+  const search=()=>run(async()=>{const reference=state.query.trim().match(/^menslink:([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})#chars=\d+-\d+$/i);
+   if(reference){const fetched=await plugin.Host.catalog({operation:"fetch",source_id:reference[1],revision_id:reference[2],chunk_id:reference[3]});if(fetched.error)throw Error(fetched.error);state.hit=fetched.hit;state.hits=[];state.searched=false;return;}
+   const result=await plugin.Host.catalog({operation:"search",query:state.query});if(result.error)throw Error(result.error);state.hits=result.hits;state.hit=null;state.searched=true;state.truncated=result.truncated;});
+  button(form,state.busy?"正在检索…":"搜索",null,search,state.busy||!state.query.trim());form.addEventListener("submit",ev=>{ev.preventDefault();if(state.query.trim())void search();});
+  // Input typing does not rebuild the form or lose cursor focus.
+  input.addEventListener("input",()=>{state.query=input.value;const b=form.querySelector("button");if(b)b.disabled=state.busy||!state.query.trim();});
+  if(state.error){const n=el(parent,"p","mlf-error",state.error);n.setAttribute("role","alert");}
+  if(state.searched&&!state.hits.length)el(parent,"p","mlc-muted","没有匹配的已入库正文。可换短词；“已整理”旧记录未必已加入检索库。");
+  if(state.truncated)el(parent,"p","mlc-muted","结果已截断，请缩小关键词范围。");
+  for(const hit of state.hits){const row=el(parent,"article","mlr-memory");el(row,"h3","",hit.title);el(row,"p","mlc-muted",hit.excerpt);button(row,"查看固定版本证据",null,()=>run(async()=>{const r=await plugin.Host.catalog({operation:"fetch",source_id:hit.source_id,revision_id:hit.revision_id,chunk_id:hit.chunk_id});if(r.error)throw Error(r.error);state.hit=r.hit;}),state.busy);}
+  if(state.hit){const hit=state.hit,box=el(parent,"section","mlr-preflight");el(box,"h3","",hit.is_current?"当前版本证据":"历史版本证据 · 内容未替换");el(box,"p","mlc-muted",hit.title+" · 第 "+hit.locator.line_start+"–"+hit.locator.line_end+" 行");const quote=el(box,"pre","mlc-log",hit.excerpt);quote.style.whiteSpace="pre-wrap";el(box,"p","mlc-wrap",hit.citation);
+   button(box,"重新核对引用",null,()=>run(async()=>{const r=await plugin.Host.catalog({operation:"fetch",source_id:hit.source_id,revision_id:hit.revision_id,chunk_id:hit.chunk_id});if(r.error){state.hit=null;throw Error(r.error);}state.hit=r.hit;}),state.busy);
+   button(box,"撤销此来源的检索",null,()=>{state.withdrawId=hit.source_id;render();},state.busy);
+   if(state.withdrawId===hit.source_id){el(box,"p","mlc-muted","撤销后，本地搜索和旧引用都不能返回此来源，依赖它的记忆将失效；原件和笔记保留。当前不能自动恢复发布。");button(box,"确认撤销检索",null,()=>run(async()=>{await plugin.Host.catalog({operation:"withdraw",source_id:hit.source_id});state.hit=null;state.hits=state.hits.filter(x=>x.source_id!==hit.source_id);state.withdrawId=null;await plugin.Refinement.refreshMemories?.();}),state.busy);button(box,"保留检索",null,()=>{state.withdrawId=null;render();});}
+   button(box,"复制固定引用",null,()=>run(async()=>{const r=await plugin.Host.catalog({operation:"fetch",source_id:hit.source_id,revision_id:hit.revision_id,chunk_id:hit.chunk_id});if(r.error){state.hit=null;throw Error(r.error);}await navigator.clipboard.writeText(r.hit.citation+"\n"+r.hit.excerpt);}),state.busy);
+  }
  }
  const listener=()=>render();plugin.collectionListeners.add(listener);render();return{render,dispose(){disposed=true;adding?.dispose();plugin.collectionListeners.delete(listener);root.remove();}};
 }

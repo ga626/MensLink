@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 
 namespace MensLink.Sqlite;
 
-public sealed class Catalog
+public sealed partial class Catalog
 {
     public string Root { get; }
     private string Database => Path.Combine(Root, "catalog.sqlite");
@@ -40,17 +40,20 @@ public sealed class Catalog
 
     public Dictionary<string, object?> Import(ImportPreview preview, bool agentAllowed)
     {
+        return ImportSnapshot(TextFiles.Read(preview), new Uri(preview.Path).AbsoluteUri, Path.GetFileName(preview.Path), agentAllowed);
+    }
+
+    private Dictionary<string, object?> ImportSnapshot(TextSnapshot snapshot, string uri, string title, bool agentAllowed, CatalogRequest? publication = null)
+    {
         using var writer = new FileStream(Path.Combine(Root, "writer.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        TextSnapshot snapshot = TextFiles.Read(preview);
         using var c = Open();
         using var tx = c.BeginTransaction();
-        string uri = new Uri(preview.Path).AbsoluteUri;
         string? sourceId = Scalar(c, tx, "SELECT id FROM sources WHERE uri=$uri", ("$uri", uri));
         if (sourceId == null)
         {
             sourceId = Guid.NewGuid().ToString();
             Run(c, tx, "INSERT INTO sources(id,uri,title,agent_allowed) VALUES($id,$uri,$title,$allowed)",
-                ("$id", sourceId), ("$uri", uri), ("$title", Path.GetFileName(preview.Path)), ("$allowed", agentAllowed ? 1 : 0));
+                ("$id", sourceId), ("$uri", uri), ("$title", title), ("$allowed", agentAllowed ? 1 : 0));
         }
         else
         {
@@ -95,6 +98,7 @@ public sealed class Catalog
         {
             Run(c, tx, "UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='generation'");
         }
+        if(publication != null) SavePublication(c,tx,publication,sourceId,revisionId);
         tx.Commit();
         return new() { ["library_id"] = LibraryId, ["source_id"] = sourceId, ["revision_id"] = revisionId,
             ["reused"] = reused, ["agent_allowed"] = agentAllowed, ["raw_sha256"] = snapshot.RawHash };
@@ -200,7 +204,7 @@ public sealed class Catalog
 
     private const string SelectHit = """
         SELECT s.id,s.title,s.uri,r.id,r.version_id,r.artifact_id,r.captured_at,r.text_hash,
-          ch.id,ch.text,ch.start_char,ch.end_char,ch.line_start,ch.line_end
+          ch.id,ch.text,ch.start_char,ch.end_char,ch.line_start,ch.line_end,s.revision_id
         FROM sources s JOIN revisions r ON r.source_id=s.id JOIN chunks ch ON ch.revision_id=r.id
         """;
 
@@ -211,7 +215,7 @@ public sealed class Catalog
         return new()
         {
             ["source_id"] = source, ["title"] = row.GetString(1), ["source_uri"] = row.GetString(2),
-            ["revision_id"] = revision, ["content_version_id"] = row.GetString(4), ["artifact_id"] = row.GetString(5),
+            ["revision_id"] = revision, ["is_current"] = row.GetString(14) == revision, ["content_version_id"] = row.GetString(4), ["artifact_id"] = row.GetString(5),
             ["captured_at"] = row.GetString(6), ["artifact_sha256"] = row.GetString(7), ["chunk_id"] = chunk,
             ["excerpt"] = row.GetString(9), ["text_kind"] = "native_text", ["coverage"] = "native_text_complete",
             ["locator"] = new { kind = "text", start_char = start, end_char = end, line_start = row.GetInt32(12), line_end = row.GetInt32(13) },

@@ -203,3 +203,27 @@ test("每条复核独立持久化；未确认编辑不能保存，成果保存�
  await button(root,"保留此条").events.click();await button(root,"保存已复核成果到 Obsidian").events.click();
  assert.equal(task.state,"completed");assert.equal(plugin.Refinement.memories.length,0);assert.match(text(root),/把此条加入正式记忆/);assert.ok(button(root,"确认批准这条记忆"));assert.equal(calls.filter(c=>c[0]==="publish").length,1);
 });
+test("助手状态对象恢复后跟随当前任务，暂停不显示为处理中",()=>{
+ const {root,plugin,mounted,listeners}=assistantSurface();
+ plugin.Refinement.tasks=[{id:"new",state:"review",payload:{title:"新任务状态",action:"memory",scope:{label:"限定资料"},manifest:[],index:0,provider:"local"}}];
+ plugin.assistantUI={...plugin.assistantUI,page:"ai",taskId:"new"};plugin.CollectionQueue.tasks=[{state:"paused"}];for(const f of listeners)f();
+ assert.equal(mounted.state,plugin.assistantUI);assert.match(text(root),/新任务状态/);assert.match(text(root),/0 项处理中；0 项等待；1 项暂停/);mounted.dispose();
+});
+test("跨任务切换保存各自未提交草稿",async()=>{
+ const p=mainPlugin();p.Refinement={tasks:[{id:"a"},{id:"b"}]};p.RefinementUI=RefinementUI;p.refinementUI={taskId:"a",edits:{body:"a的草稿"},approvals:[]};p.assistantUI={};p.collectionPrefs={};p.saveCollectionPrefs=()=>{};p.notifyCollection=()=>{};p.openCollection=async()=>{};
+ await p.openRefinementTask("b");p.refinementUI.edits={body:"b的草稿"};await p.openRefinementTask("a");assert.equal(p.refinementUI.edits.body,"a的草稿");await p.openRefinementTask("b");assert.equal(p.refinementUI.edits.body,"b的草稿");
+});
+test("有效记忆默认排除撤销与过期，历史仍可显式找回",()=>{
+ const root=surface(),state=RefinementUI.defaults();state.filter="memory";
+ const base={title:"记忆",scope:"合成",sources:[],approved_at:"2026-01-01",state:"approved"};
+ const plugin={refinementUI:state,Refinement:{tasks:[],memories:[{...base,id:"a",text:"有效内容"},{...base,id:"b",state:"revoked",text:"撤销内容"},{...base,id:"c",expires_at:"2000-01-01",text:"过期内容"}],autoSettings:()=>({enabled:false})},notifyCollection(){root.replaceChildren();RefinementUI.render(root,this);}};
+ plugin.notifyCollection();assert.match(text(root),/有效记忆 1/);assert.match(text(root),/有效内容/);assert.doesNotMatch(text(root),/撤销内容|过期内容/);
+ const select=nodes(root).find(n=>n.tag==="select");select.value="history";select.events.change();assert.match(text(root),/撤销内容/);assert.match(text(root),/过期内容/);assert.doesNotMatch(text(root),/有效内容/);
+});
+test("搜索正文使用真实管理合同，固定旧引用单独fetch，不复用当前命中",async()=>{
+ const s=collectionSurface("search"),calls=[];const hit={title:"新输入正文",excerpt:"唯一短句",source_id:"11111111-1111-1111-1111-111111111111",revision_id:"22222222-2222-2222-2222-222222222222",chunk_id:"33333333-3333-3333-3333-333333333333",locator:{line_start:1,line_end:2},is_current:true};hit.citation=`menslink:${hit.source_id}/${hit.revision_id}/${hit.chunk_id}#chars=0-4`;
+ s.plugin.Host={async catalog(req){calls.push(req);return req.operation==="search"?{hits:[hit],truncated:false}:{hit:{...hit,is_current:false}};}};
+ const input=()=>nodes(s.root).find(n=>n.tag==="input"&&n.dataset.focus==="catalog-query");input().value="唯一短句";input().events.input();await s.find("搜索").events.click();assert.equal(calls[0].operation,"search");assert.match(text(s.root),/新输入正文/);
+ await s.find("查看固定版本证据").events.click();assert.equal(calls[1].revision_id,hit.revision_id);assert.match(text(s.root),/历史版本证据/);
+ input().value=hit.citation;input().events.input();await s.find("搜索").events.click();assert.equal(calls.at(-1).operation,"fetch");assert.equal(calls.at(-1).chunk_id,hit.chunk_id);s.mounted.dispose();
+});

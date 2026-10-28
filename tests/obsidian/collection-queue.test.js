@@ -5,17 +5,17 @@ const repo=path.resolve(__dirname,"../.."),runtime=process.env.DOTNET_ROOT||path
 function setup(t){
  const root=fs.mkdtempSync(path.join(repo,"local/queue-check-")),base=path.join(root,"vault"),data=path.join(root,"data");fs.mkdirSync(base);
  function call(op,request){const r=spawnSync(cli.endsWith(".dll")?path.join(runtime,"dotnet.exe"):cli,[...(cli.endsWith(".dll")?[cli]:[]),op,...(["prepare-selection","verify-selection"].includes(op)?[]:["--data-root",data]),...(request?["--request","-"]:[])],{input:request?JSON.stringify(request):undefined,encoding:"utf8",windowsHide:true,timeout:15000,maxBuffer:32*1024*1024,env:{...process.env,DOTNET_ROOT:runtime,DOTNET_ROOT_X64:runtime}});assert.ifError(r.error);const value=JSON.parse(r.stdout);if(value.error)throw Object.assign(Error(value.error),{code:value.error});assert.equal(r.status,0);return value;}
- call("init");class TFile{constructor(p){this.path=p;}}
+ call("init");class TFile{constructor(p){this.path=p;}get stat(){const s=fs.statSync(path.join(base,this.path));return {size:s.size,mtime:s.mtimeMs};}}
  const files=new Map(),notes=()=>[...files.keys()].filter(x=>x.startsWith("MensLink/收集/已整理"));
- const vault={adapter:{getBasePath:()=>base},getAbstractFileByPath:p=>files.get(p),async read(f){return fs.readFileSync(path.join(base,f.path),"utf8");},async create(p,text){fs.mkdirSync(path.dirname(path.join(base,p)),{recursive:true});fs.writeFileSync(path.join(base,p),text,{flag:"wx"});const f=new TFile(p);files.set(p,f);return f;},async process(f,fn){fs.writeFileSync(path.join(base,f.path),fn(await this.read(f)));},async delete(f){fs.unlinkSync(path.join(base,f.path));files.delete(f.path);}};
- const processing={queue:async x=>call("collection-queue",x),collection:async x=>call("collection",x),prepare:async paths=>call("prepare-selection",{paths}),verify:async sources=>call("verify-selection",{sources})};
+ const vault={getMarkdownFiles:()=>[...files.values()],adapter:{getBasePath:()=>base},getAbstractFileByPath:p=>files.get(p),async read(f){return fs.readFileSync(path.join(base,f.path),"utf8");},async create(p,text){fs.mkdirSync(path.dirname(path.join(base,p)),{recursive:true});fs.writeFileSync(path.join(base,p),text,{flag:"wx"});const f=new TFile(p);files.set(p,f);return f;},async process(f,fn){fs.writeFileSync(path.join(base,f.path),fn(await this.read(f)));},async delete(f){fs.unlinkSync(path.join(base,f.path));files.delete(f.path);}};
+ const processing={refinement:async x=>call("refinement",x),memory:async x=>call("memory",x),catalog:async x=>call("catalog",x),queue:async x=>call("collection-queue",x),collection:async x=>call("collection",x),prepare:async paths=>call("prepare-selection",{paths}),verify:async sources=>call("verify-selection",{sources})};
  const plugin={app:{vault},config:{},register:()=>{},notifyCollection:()=>{},setCollection:s=>plugin.entries=s.entries,refreshCollection:async()=>{plugin.entries=call("collection",{operation:"list"}).entries;}};
  const make=()=>createCollectionQueue(plugin,{TFile,processing,checked:p=>assert.ok(p.startsWith("MensLink/")),ensureFolder:async p=>fs.mkdirSync(path.join(base,p),{recursive:true}),openNote:async p=>assert.ok(files.has(p))});
  let host=make();t.after(async()=>{host.dispose();await host.waitIdle();fs.rmSync(root,{recursive:true,force:true});});
  async function add(input){const entries=call("collection",{operation:"add",items:[input]}).entries;plugin.entries=entries;return entries.find(x=>x.input.path===input.path);}
  async function seed(name,text){const full=path.join(root,name);fs.mkdirSync(path.dirname(full),{recursive:true});fs.writeFileSync(full,text);return add({name:path.basename(name),path:full,kind:"file",is_folder:false});}
  const paste=(text="真实接口合成正文",suffix="1")=>add({name:"合成摘录"+suffix,path:"paste:"+suffix,kind:"paste",text});
- return {root,base,call,processing,plugin,vault,files,notes,add,seed,paste,make,get host(){return host;},async restart(){host.dispose();await host.waitIdle();host=make();await host.init();return host;}};
+ return {root,base,call,processing,plugin,vault,files,notes,add,seed,paste,make,TFile,get host(){return host;},async restart(){host.dispose();await host.waitIdle();host=make();await host.init();return host;}};
 }
 async function until(fn){const end=Date.now()+20000;while(!fn()){if(Date.now()>end)throw Error("队列未在限定时间完成");await new Promise(r=>setTimeout(r,10));}}
 test("队列分表、CAS、终态不能复活，旧清单不自动读取",async t=>{
@@ -38,7 +38,7 @@ test("正文才成功：MD/TXT与粘贴生成真实MD，空白/媒体/网页均�
  for(const failed of s.host.tasks.filter(x=>x.state==="failed"))assert.equal(failed.payload.stage,"整理失败；未生成正文");
  assert.equal(fs.readFileSync(entries[0].input.path,"utf8"),"# 原文\n\n保留完整中文与😀");
  const web=s.host.latest(entries[4].id);assert.equal(s.host.canRetry(web),false);assert.match(web.payload.failures[0].next,/粘贴文字/);
- assert.equal(s.call("status").source_count,0);assert.equal([...s.files.keys()].filter(x=>x.includes("整理失败/")).length,3);
+ assert.equal(s.call("status").source_count,2);assert.equal([...s.files.keys()].filter(x=>x.includes("整理失败/")).length,3);
 });
 test("全部暂停持久化，暂停期间新任务不读取；重开后继续",async t=>{
  const s=setup(t),entry=await s.paste();await s.host.all("pause");let reads=0;const read=s.processing.prepare;s.processing.prepare=async p=>{reads++;return read(p);};
@@ -65,4 +65,41 @@ test("发布后中断可幂等恢复；人工修改的正文及任务说明均�
  const replay=s.call("collection-queue",{operation:"create",collection_id:entry.id,state:"queued",payload}).tasks[0];await s.restart();assert.equal(s.host.latest(entry.id).state,"paused");await s.host.control(replay.id,"resume");await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"completed");assert.equal(s.notes().length,1);
  await s.vault.process(s.files.get(output.path),text=>text+"\n人工成果备注");const again=s.call("collection-queue",{operation:"create",collection_id:entry.id,state:"queued",payload}).tasks[0];await s.restart();await s.host.control(again.id,"resume");await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"failed");assert.equal(s.host.latest(entry.id).payload.failures[0].code,"output_changed");assert.match(await s.vault.read(s.files.get(output.path)),/人工成果备注/);
  await s.host.forget(entry);assert.equal(s.host.tasks.length,0);assert.equal(s.notes().length,1);
+});
+test("收集到真实索引：重复幂等、更新修订、旧引用和撤销、默认不外发",async t=>{
+ const s=setup(t),entry=await s.seed("真实更新.md","# 新写资料\n独特短句旧版本😀");
+ await s.host.start([entry]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"completed");
+ const first=s.call("catalog",{operation:"search",query:"独特短句旧版本"}).hits[0];assert(first);assert.equal(first.is_current,true);
+ const output=s.host.latest(entry.id).payload.outputs[0];assert.equal(output.source_id,first.source_id);assert.equal(output.indexed,true);
+ await s.host.start([entry]);await s.host.waitIdle();const duplicate=s.call("catalog",{operation:"search",query:"独特短句旧版本"}).hits[0];assert.equal(duplicate.revision_id,first.revision_id);assert.equal(s.notes().length,1);
+ fs.writeFileSync(entry.input.path,"# 新写资料\n独特短句新版本😀");await s.host.start([entry]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"completed");
+ const next=s.call("catalog",{operation:"search",query:"独特短句新版本"}).hits[0];assert.equal(next.source_id,first.source_id);assert.notEqual(next.revision_id,first.revision_id);assert.equal(s.call("catalog",{operation:"search",query:"独特短句旧版本"}).hits.length,0);assert.equal(s.notes().length,1);
+ const identity={operation:"fetch",source_id:first.source_id,revision_id:first.revision_id,chunk_id:first.chunk_id};const old=s.call("catalog",identity).hit;assert.equal(old.is_current,false);assert.match(old.excerpt,/旧版本/);assert.equal(old.citation,first.citation);
+ s.call("catalog",{operation:"withdraw",source_id:first.source_id});assert.equal(s.call("catalog",{operation:"search",query:"独特短句"}).hits.length,0);assert.throws(()=>s.call("catalog",identity),/version_not_found_or_not_authorized/);
+ await s.host.start([entry]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"failed");assert.equal(s.host.latest(entry.id).payload.failures[0].code,"source_withdrawn");assert.equal(s.notes().length,1);
+});
+test("正文后索引失败保留成果；重试不重复，拒绝越界发布和人改覆盖",async t=>{
+ const s=setup(t),entry=await s.seed("恢复索引.md","索引恢复唯一正文");const real=s.processing.catalog;let fail=true;
+ s.processing.catalog=async x=>{if(x.operation==="publish"&&fail){fail=false;throw Error("injected indexing failure");}return real(x);};
+ await s.host.start([entry]);await s.host.waitIdle();const failed=s.host.latest(entry.id);assert.equal(failed.state,"failed");assert.equal(failed.payload.failures[0].code,"index_unavailable");assert.equal(s.notes().length,1);assert.equal(s.call("status").source_count,0);
+ await s.host.start([entry]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"completed");assert.equal(s.notes().length,1);assert.equal(s.call("status").source_count,1);
+ const o=s.host.latest(entry.id).payload.outputs[0],req={operation:"publish",collection_id:entry.id,origin:entry.input.path,vault_root:s.base,note_path:o.path,expected_sha256:o.sha256};
+ assert.throws(()=>s.call("catalog",{...req,origin:path.join(s.root,"other.md")}),/outside_scope/);assert.throws(()=>s.call("catalog",{...req,note_path:"../outside.md"}),/invalid_argument/);assert.throws(()=>s.call("catalog",{...req,expected_sha256:"wrong"}),/output_changed/);
+ await s.vault.process(s.files.get(o.path),text=>text+"\n人工备注不可覆盖");fs.writeFileSync(entry.input.path,"原件更新内容");await s.host.start([entry]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).payload.failures[0].code,"output_changed");assert.match(await s.vault.read(s.files.get(o.path)),/人工备注不可覆盖/);
+});
+test("生成笔记改名保留来源身份，随后更新仍写同一笔记",async t=>{
+ const s=setup(t),entry=await s.seed("改名来源.md","改名前的唯一短句");await s.host.start([entry]);await s.host.waitIdle();
+ const first=s.host.latest(entry.id).payload.outputs[0],oldPath=first.path,newPath="MensLink/收集/已整理/我命名的资料.md";
+ fs.renameSync(path.join(s.base,oldPath),path.join(s.base,newPath));const f=s.files.get(oldPath);s.files.delete(oldPath);f.path=newPath;s.files.set(newPath,f);
+ const moved=s.call("catalog",{operation:"relocate",vault_root:s.base,previous_note_path:oldPath,note_path:newPath});assert.equal(moved.source_id,first.source_id);await s.host.relocate(oldPath,newPath);
+ assert.equal(s.host.latest(entry.id).payload.outputs[0].path,newPath);fs.writeFileSync(entry.input.path,"改名后的更新短句");await s.host.start([entry]);await s.host.waitIdle();
+ assert.equal(s.host.latest(entry.id).state,"completed");const next=s.call("catalog",{operation:"search",query:"改名后的更新短句"}).hits[0];assert.equal(next.source_id,first.source_id);assert.notEqual(next.revision_id,first.revision_id);assert.deepEqual(s.notes(),[newPath]);
+});
+test("同一真实来源贯穿收集、检索、提炼、人工批准与撤销失效",async t=>{
+ const s=setup(t),entry=await s.paste("# 跨链合成报告\n问题：必须核对同一来源修订。\n措施：逐条复核后批准。","cross-chain");await s.host.start([entry]);await s.host.waitIdle();const output=s.host.latest(entry.id).payload.outputs[0];
+ const refinement=require("../../integrations/obsidian/refinement-host").createRefinementHost(s.plugin,{TFile:s.TFile,processing:s.processing,checked:p=>assert.ok(p.startsWith("MensLink/")),ensureFolder:async p=>fs.mkdirSync(path.join(s.base,p),{recursive:true})});t.after(()=>refinement.dispose());
+ await refinement.init();const pre=await refinement.preflight({kind:"selection",paths:[output.path],distillation:true,label:"新收集合成报告"});const task=await refinement.create(pre,{action:"memory",provider:"local",output:"MensLink/提炼成果",rules:""});await until(()=>refinement.tasks.find(x=>x.id===task.id).state==="review");
+ const candidates=refinement.tasks.find(x=>x.id===task.id).payload.candidates;assert.ok(candidates.length);assert.equal(candidates[0].sources[0].source_id,output.source_id);assert.equal(candidates[0].sources[0].revision_id,output.revision_id);
+ for(const c of candidates)await refinement.reviewCandidate(task.id,c.id,c.id===candidates[0].id?"accepted":"rejected");await refinement.publish(task.id);await refinement.approveMemory(task.id,candidates[0].id,{scope:"跨链合成验证"});assert.equal(refinement.memories.length,1);assert.equal(refinement.memories[0].validity,"current");assert.equal(refinement.memories[0].agent_allowed,false);
+ s.call("catalog",{operation:"withdraw",source_id:output.source_id});await refinement.refreshMemories();assert.equal(refinement.memories[0].validity,"stale");assert.equal(s.call("catalog",{operation:"search",query:"同一来源修订"}).hits.length,0);
 });

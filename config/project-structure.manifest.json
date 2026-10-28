@@ -404,6 +404,26 @@
     {
       "path": "docs/adr/0008-local-refinement-memory.md",
       "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CatalogContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/MemoryEvidence.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Publications.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0009-catalog-publication-memory-evidence.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/plans/implementation-route.md",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

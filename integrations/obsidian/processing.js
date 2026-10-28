@@ -3,7 +3,7 @@ const {execFile}=require("node:child_process");
 const path=require("node:path");
 const {PreviewReader}=require("./reader");
 
-const messages={collection_queue_limit:"收集任务历史达到存储上限，请先删除不需要的终态任务记录，再重试。",refinement_changed:"任务已被其他操作更新，请刷新后重试。",refinement_limit:"任务存储达到上限，请缩小本次范围。",invalid_transition:"当前任务状态已变化，请刷新。",collection_limit:"收集清单已达本轮容量上限，请移出不需要的条目或减少文字。",collection_changed:"仓库状态已更新，请刷新后重新预览。",changed_since_preview:"原文件在预览后发生了变化，请返回选择页重新预览。",encoding_not_supported:"文件不是严格 UTF-8，请转换后重试。",invalid_argument:"本次范围无法处理，请减少文件数量后重试。"};
+const messages={memory_source_changed:"来源修订、引用或成果已变化，停止批准，请重新提炼。",memory_legacy_unverified:"旧任务未绑定统一来源修订，请重新提炼；历史记录保留。",collection_queue_limit:"收集任务历史达到存储上限，请先删除不需要的终态任务记录，再重试。",refinement_changed:"任务已被其他操作更新，请刷新后重试。",refinement_limit:"任务存储达到上限，请缩小本次范围。",invalid_transition:"当前任务状态已变化，请刷新。",collection_limit:"收集清单已达本轮容量上限，请移出不需要的条目或减少文字。",collection_changed:"仓库状态已更新，请刷新后重新预览。",changed_since_preview:"原文件在预览后发生了变化，请返回选择页重新预览。",encoding_not_supported:"文件不是严格 UTF-8，请转换后重试。",invalid_argument:"本次范围无法处理，请减少文件数量后重试。"};
 function createProcessing(plugin) {
   let validated,child,cancelled=false,closed=false,tail=Promise.resolve();
   plugin.register(()=>{closed=true;child?.kill();});
@@ -13,7 +13,7 @@ function createProcessing(plugin) {
     const config=plugin.config;
     return new Promise((resolve,reject)=>{
       cancelled=false;
-      const args=[operation,"--request","-"];if(["collection","refinement","collection-queue","memory"].includes(operation))args.push("--data-root",config.dataRoot);
+      const args=[operation,"--request","-"];if(["collection","refinement","collection-queue","memory","catalog"].includes(operation))args.push("--data-root",config.dataRoot);
       const running=execFile(path.join(config.candidateRoot,"cli/menslink.exe"),args,{
         windowsHide:true,encoding:"utf8",timeout:30000,maxBuffer:32*1024*1024,
         env:{...process.env,DOTNET_ROOT:config.runtimeRoot,DOTNET_ROOT_X64:config.runtimeRoot}
@@ -28,6 +28,6 @@ function createProcessing(plugin) {
     });
   }
   function enqueue(operation,payload){const next=tail.then(()=>run(operation,payload));tail=next.catch(()=>{});return next;}
-  return {prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),organization:payload=>enqueue("organization-proposal",payload),refinement:payload=>enqueue("refinement",payload),memory:payload=>enqueue("memory",payload),queue:payload=>enqueue("collection-queue",payload),cancel(){cancelled=true;child?.kill();}};
+  return {catalog:payload=>enqueue("catalog",payload),prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),organization:payload=>enqueue("organization-proposal",payload),refinement:payload=>enqueue("refinement",payload),memory:payload=>enqueue("memory",payload),queue:payload=>enqueue("collection-queue",payload),cancel(){cancelled=true;child?.kill();}};
 }
 module.exports={createProcessing};

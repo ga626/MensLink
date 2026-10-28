@@ -1,5 +1,7 @@
 # MensLink
 
+2026-10-28 开发增量开始贯通收集正文、Catalog修订、搜索与提炼/正式记忆证据。现状与未完成阶段见[执行台账](docs/plans/implementation-route.md)和[当前状态](project_status/current.md)；开发实现不等于已安装或正式发布。
+
 为人和 Agent 提供有来源、版本和定位的本地知识。产品以 Obsidian 为主界面，以 Codex 为首个 Agent 接入方；用户先自行安装两个宿主，MensLink 不捆绑宿主。
 
 **当前有维护者自用开发候选与本机安装工具，没有公开稳定版本。** 本机已搭建的范围与实际检查见 [当前状态](project_status/current.md)，执行顺序见 [验证与原型计划](docs/plans/validation-prototype-github.md)。Windows 10 22H2 x64 与 Windows 11 x64 是产品目标；支持情况只按真实回执填写。

@@ -69,7 +69,7 @@ module.exports = class MensLinkPreview extends Plugin {
     this.register(() => style.remove());
     this.config = await this.loadData() || {};
     const p=this.config?.collectionPrefs||{};
-    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","failed","refinement"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
+    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","failed","refinement","search"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
     this.CollectionQueue=this.Host.queue;
     void this.CollectionQueue.init().catch(error=>{this.collectionQueueError=error.message;this.notifyCollection();});
     this.Refinement=this.Host.refinement;
@@ -77,6 +77,8 @@ module.exports = class MensLinkPreview extends Plugin {
     this.registerEvent(this.app.workspace.on("file-open",file=>{if(file?.extension==="md"){this.refinementContextPath=file.path;this.notifyCollection();}}));
     this.registerEvent(this.app.vault.on("create",file=>this.Refinement.changed(file)));
     this.registerEvent(this.app.vault.on("modify",file=>this.Refinement.changed(file)));
+    this.registerEvent(this.app.vault.on("delete",file=>this.Refinement.changed(file)));
+    this.registerEvent(this.app.vault.on("rename",(file,oldPath)=>{this.Refinement.changed({path:oldPath});this.Refinement.changed(file);if(oldPath.startsWith("MensLink/收集/已整理/")&&file.path.startsWith("MensLink/收集/已整理/"))void this.Host.catalog({operation:"relocate",vault_root:this.app.vault.adapter.getBasePath(),previous_note_path:oldPath,note_path:file.path}).then(()=>this.CollectionQueue.relocate(oldPath,file.path)).catch(error=>{this.collectionFeedback="笔记已改名；来源映射需核对："+error.message;this.notifyCollection();});}));
     void this.Refinement.init().catch(error=>{this.refinementLoadError=error.message;this.notifyCollection();});
     this.addSettingTab(new MensLinkSettings(this.app,this));
     this.registerView(VIEW, leaf => new PrototypeWorkbench(leaf, this));
@@ -125,7 +127,7 @@ module.exports = class MensLinkPreview extends Plugin {
   async openRefinementTask(id){
     if(!this.Refinement.tasks.some(t=>t.id===id))throw Error("任务已不存在，请重新打开任务列表。");
     const state=this.refinementUI||(this.refinementUI=this.RefinementUI.defaults());
-    if(state.taskId!==id){state.edits=null;state.approvals=[];state.feedback="";}
+    if(state.taskId!==id){state.taskDrafts=state.taskDrafts||{};if(state.taskId)state.taskDrafts[state.taskId]={edits:state.edits,approvals:state.approvals};const draft=state.taskDrafts[id];state.edits=draft?.edits||null;state.approvals=draft?.approvals||[];state.feedback="";}
     state.taskId=id;state.page="detail";
     if(this.assistantUI){this.assistantUI.taskId=id;this.assistantUI.page="ai";}
     await this.openRefinement();

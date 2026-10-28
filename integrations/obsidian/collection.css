@@ -25,3 +25,8 @@
 .mlc-queue-controls{padding:0 0 8px;border-bottom:1px solid var(--background-modifier-border);margin:0}.mlc-queue-status{display:block;flex-basis:100%;color:var(--text-muted);font-size:12px}.mlc-controls .mlc-search{margin:0;min-width:120px;flex:1}.mlc-controls{row-gap:10px}.mlc-filters{gap:4px}.mlc-filters .mlc-button{padding:4px 8px}.mlc-row-actions{flex-wrap:wrap}.mlc-task-line .mlc-row-actions{flex-shrink:0;max-width:180px}
 .mlc-items.is-grid .mlc-task-line{flex-direction:column;align-items:stretch}.mlc-items.is-grid .mlc-task-detail{margin-left:0;text-align:left}.mlc-items.is-grid .mlc-title-button{margin:0 auto}.mlc-items.is-grid .mlc-row-actions{max-width:none}.mlc-wrap{white-space:normal;overflow-wrap:anywhere}
 @container(max-width:700px){.mlc{padding:16px 12px 10px}.mlc-task-line{flex-wrap:wrap;gap:8px}.mlc-task-line .mlc-row-actions{margin-left:36px;max-width:none}.mlc-task-detail{margin-left:0}.mlc-controls .mlc-search{flex-basis:100%;max-width:none}.mlc-header .mlc-button{flex-shrink:0}.mlc-views{margin-left:0}}
+/* 小中栏仍保留操作，搜索和引用不会撑出可用宽度。 */
+.mlc-header{flex-wrap:wrap}.mlc-content,.mlc-controls,.mlc-content section,.mlc-content article{min-width:0}
+.mlc-search{min-width:min(170px,100%);width:100%}.mlc-content .mlc-wrap,.mlc-content .mlc-muted{overflow-wrap:anywhere}
+.mlc-content .mlc-log{max-width:100%;overflow-wrap:anywhere}.mlc-button{max-width:100%;height:auto;white-space:normal}
+@container(max-width:360px){.mlc-header{gap:8px}.mlc-filters{gap:4px}.mlc-controls{align-items:stretch}.mlc-view-options{min-width:min(240px,90cqw);max-width:100cqw}.mlc-task-line{flex-wrap:wrap}.mlc-row-actions{flex-wrap:wrap;max-width:100%}.mlc-check{max-width:100%}}

@@ -1,5 +1,7 @@
 # 工程结构
 
+统一来源增量：`CatalogContracts.cs` 与 `Catalog.Publications.cs` 将确认后的收集正文、生成路径映射和提炼来源接入同一 Catalog；`MemoryEvidence.cs` 在核心核对文件与原句，MemoryStore 在批准/列出时核对修订及有效性。见 [ADR 0009](docs/adr/0009-catalog-publication-memory-evidence.md)。
+
 本地提炼与记忆：integrations/obsidian/distillation.js 提取可定位原文与显式跨报告线索，复用提炼任务的逐条审阅与成果发布。MemoryContracts.cs、MemoryStore.cs 与 CLI memory 管理正式记忆及撤销；独立增建表，不自动迁移旧批准记录，不改变只读 MCP。见 [ADR 0008](docs/adr/0008-local-refinement-memory.md)。
 
 本文件解释职责；机器检查入口为 [结构清单](config/project-structure.manifest.json)。仅创建实际使用的目录，规划中的目录不放空壳。

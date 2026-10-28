@@ -1,3 +1,7 @@
+# 2026-10-28 统一来源与真实检索增量（候选待验）
+
+已按用户批准的[实施台账](../docs/plans/implementation-route.md)开始本地开发：收集正文接Catalog与固定版本查询、更新和撤销；任务状态对象恢复、跨任务草稿、有效记忆筛选；提炼绑定来源修订及后端批准证据校验。当前正在冻结与验证候选，以下旧安装身份仍有效；尚未以本段宣称已安装或用户验收。合同见[ADR 0009](../docs/adr/0009-catalog-publication-memory-evidence.md)。
+
 # 2026-10-27 本地提炼与记忆开发候选
 
 用户已选择先完成本地流程，暂不连接付费 AI。沿用未合并任务分支 codex/refinement-workbench，保留外部输入三状态、队列、右侧双入口和旧提炼任务。新增四类本地候选、逐条复核、成果保存及独立正式记忆批准/范围/到期/撤销。新增管理 CLI 与 SQLite memory_entries，不迁移旧批准、不开放 MCP；自动草稿新增时段、等待与每日限额。规则及明确未实现项见 [ADR 0008](../docs/adr/0008-local-refinement-memory.md)。

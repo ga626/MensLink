@@ -88,7 +88,7 @@
   // 双入口复用收集表单与真实提炼任务；切页保留表单，审阅集中在中栏。
   function mountWorkbench(container,plugin){
     const doc=container.ownerDocument,host=plugin.Refinement;
-    const state=plugin.assistantUI||(plugin.assistantUI={action:"experience",scope:"current",rules:plugin.RefinementUI.defaults().rules,preflight:null,key:"",error:"",busy:false,taskId:null});
+    let state=plugin.assistantUI||(plugin.assistantUI={action:"experience",scope:"current",rules:plugin.RefinementUI.defaults().rules,preflight:null,key:"",error:"",busy:false,taskId:null});
     const root=doc.createElement("section");root.className="mla mla-workbench";container.replaceChildren(root);let disposed=false;
     const e=(p,t,text,c)=>{const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;};
     const note=(p,text)=>e(p,"p",text,"mla-muted");
@@ -118,6 +118,7 @@
     function choose(p,label,value,items,change){const l=e(p,"label",undefined,"mla-field");e(l,"span",label);const s=e(l,"select");s.dataset.focus="assistant-"+label;s.disabled=state.busy;for(const[v,t]of items){const o=e(s,"option",t);o.value=v;}s.value=value;s.addEventListener("change",()=>{change(s.value);invalidate();render();});return s;}
     function render(){
       if(disposed)return;
+      if(plugin.assistantUI!==state){state=plugin.assistantUI||state;plugin.assistantUI=state;state.page=state.page||"import";}
       for(const[page,b]of navButtons){b.className="mla-button"+(state.page===page?" is-active":"");b.disabled=state.busy||collectState.busy;b.setAttribute("aria-current",state.page===page?"page":"false");}
       collectPane.hidden=state.page!=="import";aiPane.hidden=state.page!=="ai";
       if(state.preflight&&state.key!==key())invalidate();
@@ -163,7 +164,7 @@
       }
       const tools=e(body,"section",undefined,"mla-workbench-tools");e(tools,"h3","收集与任务");
       const actions=e(tools,"div",undefined,"mla-actions");button(actions,"收集资料",()=>{state.page="import";});button(actions,"打开收集仓库",()=>plugin.openCollection());button(actions,"查看全部提炼任务",async()=>{const s=plugin.refinementUI||(plugin.refinementUI=plugin.RefinementUI.defaults());s.page="tasks";await plugin.openRefinement();});
-      const queue=plugin.CollectionQueue?.tasks||[];note(tools,`收集队列：${queue.filter(t=>["queued","running","paused"].includes(t.state)).length} 项进行中；${queue.filter(t=>t.state==="failed").length} 项失败。进度与控制在中栏。`);
+      const queue=plugin.CollectionQueue?.tasks||[];note(tools,`收集队列：${queue.filter(t=>t.state==="running").length} 项处理中；${queue.filter(t=>t.state==="queued").length} 项等待；${queue.filter(t=>t.state==="paused").length} 项暂停；${queue.filter(t=>t.state==="failed").length} 项失败。进度与控制在中栏。`);
       const templates=e(body,"details",undefined,"mla-template-coverage");e(templates,"summary","报告模板与内容覆盖");
       note(templates,"当前汇总按原文逐篇摘录，经验提炼保留原文候选；其他模板保留设计范围，尚不能自动生成相应结构。");
       for(const[name,description]of[["通用资料报告","可用逐篇摘录汇总，附来源版本，人工补充结论。"],["主题综合报告","跨篇归纳、结论依据与冲突对照；语义整理待接入。"],["项目复盘","背景、做法、结果、经验与反例；目前可先提取原文经验候选。"],["会议纪要","议题、决定、行动项与负责人；自动结构化待接入。"],["教程笔记","步骤、条件、验证与注意事项；自动结构化待接入。"],["表格分析","工作表、单元格、公式及覆盖；表格解析待接入。"],["音视频笔记","字幕、时间定位与画面覆盖；字幕、ASR 和画面解析待接入。"]]){const section=e(templates,"section",undefined,"mla-more-item");e(section,"h4",name);note(section,description);}
@@ -184,7 +185,7 @@
       if(focus){const next=[...root.querySelectorAll("[data-focus]")].find(n=>n.dataset.focus===focus);next?.focus({preventScroll:true});if(typeof start==="number")next?.setSelectionRange?.(start,end);}
     }
     plugin.collectionListeners.add(render);render();
-    return {state,render,dispose(){disposed=true;collection.dispose();plugin.collectionListeners.delete(render);root.remove();}};
+    return {get state(){return state;},render,dispose(){disposed=true;collection.dispose();plugin.collectionListeners.delete(render);root.remove();}};
   }
   const api={mount,mountWorkbench,createState,plan,markdown,target,safeName,ROOT};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else scope.MensLinkPrototype=api;

@@ -13,7 +13,7 @@ function setup(t,count=2){
     async read(file){reads.push(file.path);return fs.readFileSync(path.join(vaultRoot,file.path),"utf8");},
     async create(p,text){fs.mkdirSync(path.dirname(path.join(vaultRoot,p)),{recursive:true});fs.writeFileSync(path.join(vaultRoot,p),text,{flag:"wx"});const file=new TFile(p);notes.set(p,file);return file;},
     async process(file,fn){const original=await this.read(file);const next=fn(original);fs.writeFileSync(path.join(vaultRoot,file.path),next,"utf8");return next;}};
-  const processing={refinement:async request=>call("refinement",request),memory:async request=>call("memory",request),organization:async()=>{throw Error("未授权模型");}};
+  const processing={catalog:async request=>call("catalog",request),refinement:async request=>call("refinement",request),memory:async request=>call("memory",request),organization:async()=>{throw Error("未授权模型");}};
   const plugin={config:{},register:()=>{},notifyCollection:()=>{},saveData:async()=>{},app:{vault,workspace:{getLeaf:()=>({openFile:async()=>{}}),revealLeaf:async()=>{}}}};
   const make=()=>createRefinementHost(plugin,{TFile,processing,checked:p=>assert.ok(p.startsWith("MensLink/")),settleMs:30,ensureFolder:async p=>fs.mkdirSync(path.join(vaultRoot,p),{recursive:true})});
   let host=make();t.after(()=>{host.dispose();fs.rmSync(root,{recursive:true,force:true});});
@@ -158,4 +158,22 @@ test("本地综合四类均有真实候选；小批量上限及自动时段、�
   await s.host.configureAuto({enabled:true,folder:"输入",action:"memory",startHour,endHour});
   s.host.changed(s.notes.get("输入/合成.md"));await until(()=>/不在自动草稿运行时段/.test(s.plugin.refinementAutoError||""));
   assert.equal(s.host.tasks.filter(t=>t.payload.automatic).length,1);
+});
+test("后端独立复核：来源撤销使已批准记忆失效，跳过插件不能批准",async t=>{
+ const s=setup(t);await s.vault.create("项目/证据.md","# 真实修订测试\n问题：必须复核原文证据。\n措施：先验证再批准。\n");
+ const id=await modern(s,"memory",["项目/证据.md"]),task=s.host.tasks.find(x=>x.id===id),candidate=task.payload.candidates[0];
+ assert.ok(candidate.sources[0].source_id);assert.ok(candidate.sources[0].revision_id);
+ for(const c of task.payload.candidates)await s.host.reviewCandidate(id,c.id,c.id===candidate.id?"accepted":"rejected");await s.host.publish(id);
+ await s.host.approveMemory(id,candidate.id,{scope:"合成测试"});assert.equal(s.host.memories[0].validity,"current");
+ s.call("catalog",{operation:"withdraw",source_id:candidate.sources[0].source_id});
+ const memory=s.call("memory",{operation:"list"}).entries[0];assert.equal(memory.state,"approved");assert.equal(memory.validity,"stale");
+ assert.throws(()=>s.call("memory",{operation:"approve",task_id:id,candidate_id:candidate.id,scope:"合成测试"}),/memory_source_changed/);
+ assert.equal((await s.host.checkMemory(memory.id)).state,"stale");
+});
+test("后端独立复核：人改成果和证据定位不能绕过页面直接晋升",async t=>{
+ const s=setup(t);await s.vault.create("项目/证据.md","问题：需要核对😀原文。\n措施：保留固定版本。\n");
+ const id=await modern(s,"memory",["项目/证据.md"]),task=s.host.tasks.find(x=>x.id===id),candidate=task.payload.candidates[0];
+ for(const c of task.payload.candidates)await s.host.reviewCandidate(id,c.id,c.id===candidate.id?"accepted":"rejected");const report=await s.host.publish(id);
+ await s.vault.process(s.notes.get(report),x=>x+"\n人改成果");
+ assert.throws(()=>s.call("memory",{operation:"approve",task_id:id,candidate_id:candidate.id,scope:"合成测试"}),/memory_source_changed/);assert.equal(s.call("memory",{operation:"list"}).entries.length,0);
 });

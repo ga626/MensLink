@@ -106,3 +106,11 @@ verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；�
 任务说明在 MensLink/收集/待整理 和 MensLink/收集/整理失败；带 collection_task 标识。更新用 Vault.process 验 hash，清理前检查 hash；人改说明保留并提示。说明投影写失败不改变实际处理结果，错误可在行内查看。成功仅在已有真实正文且清单回写后提交。历史 organized 不自动宣称满足新正文合同，UI 标记旧记录待核验。
 
 失败包含 code/path/reason/next/retry/detail/stage/at。位置／权限／编码／空白及磁盘问题需处理后重试；不支持格式、未接通网页和范围遗漏需转换或缩小范围后重新添加；未知／占用／超时最多3次有限尝试，不自动无限重试。重试保留旧尝试及已有文件，失败或停止任务仍可打开部分成果。删除任务记录不删除原件或正文。
+
+## 2026-10-28：来源检索与批准有效性
+
+CLI 新增本机 `catalog --data-root … --request -`，请求为 `CatalogRequest`，只经 stdin。`publish/lookup` 限已登记的 collection 原来源与受约束 Vault 成果；`capture` 限持久提炼任务的确认范围；`relocate` 需旧位置消失且新内容等于当前修订；`validate` 核对当前来源指针。`search/fetch/status/withdraw` 复用Catalog；不扩大只读MCP工具。
+
+Catalog事务增加 `source_publications` 表（source/revision、collection、origin、vault_root、note_path、note_sha256）。新正文、chunks、索引、发布映射同事务；文件写入以队列意图连接，失败可恢复。命中增加布尔 `is_current`，固定引用语法不变。来源键隔离Vault与collection；取消收集记录不自动撤销来源，撤销是独立确认动作。
+
+新提炼payload增加 `vault_root`、item及候选source的 `source_id/revision_id`，后端捕获来源文本不依赖客户端声称已索引。`memory approve` 核对来源当前/未撤销、修订raw hash、文件原文与Unicode quote、成果hash；`memory list` 返回派生 `validity=current/stale/legacy_unverified/revoked/expired`，不改写批准历史。旧条目缺少身份不自动晋升；`agent_allowed` 仍为false。新增API不等于管理配对、后台worker或完整派生图已实现。

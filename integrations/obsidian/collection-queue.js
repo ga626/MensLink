@@ -5,6 +5,8 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const terminal=s=>["completed","failed","stopped"].includes(s);
 const states={queued:"排队中",running:"正在整理",paused:"已暂停",completed:"已整理",failed:"整理失败",stopped:"已停止"};
 const errors={
+ index_unavailable:["正文已保留，但尚未进入检索库。","重试时将核对已有正文并继续建索引，不重复生成。","conditional"],
+ source_withdrawn:["此来源已撤销，不能自动重新发布。","原件和笔记保留；请核对撤销记录。","none"],
  format_not_supported:["此格式尚未接入正文解析。","先转换为 UTF-8 的 MD/TXT，再重新添加。","none"],
  web_not_connected:["网页正文提取尚未接通。","在浏览器复制正文，使用“粘贴文字”收集。","none"],
  encoding_not_supported:["文件不是严格 UTF-8。","将原件另存为 UTF-8 后重试。","conditional"],
@@ -100,7 +102,10 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
    }
    if(!text?.trim()){p.failures.push(failure("empty_text",source.path));p.cursor++;await save(t);return;}
    const content=body({...p.input,name:source.name,path:source.path},text,raw);
-   const dest=`MensLink/收集/已整理/${name(source.name)}-${hash(t.collection_id+source.path).slice(0,12)}.md`;
+   const identity={collection_id:t.collection_id,origin:source.path,vault_root:vault.adapter.getBasePath()};
+   const prior=(await processing.catalog({operation:"lookup",...identity})).publication;
+   if(prior?.withdrawn)throw Object.assign(Error("来源已撤销"),{code:"source_withdrawn"});
+   const dest=prior?.note_path||`MensLink/收集/已整理/${name(source.name)}-${hash(t.collection_id+source.path).slice(0,12)}.md`;
    if(!p.intent)p.intent={path:dest,sha256:hash(content),source:source.path};
    if(p.intent.path!==dest||p.intent.sha256!==hash(content))throw Object.assign(Error("发布意图与当前原文不同"),{code:"changed_since_preview"});
    p.stage="保存 Markdown · "+source.name;t=await save(t);p=t.payload;
@@ -109,9 +114,16 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
    checked(dest);await ensureFolder(dest.slice(0,dest.lastIndexOf("/")));
    if(await interrupt(t))return;
    const old=managedFile(dest);
-   if(old){if(hash(await vault.read(old))!==p.intent.sha256)throw Object.assign(Error(dest),{code:"output_changed"});}
-   else await vault.create(dest,content);
+   if(old){const actual=hash(await vault.read(old));if(actual!==p.intent.sha256){
+     if(!prior||actual!==prior.note_sha256)throw Object.assign(Error(dest),{code:"output_changed"});
+     await vault.process(old,value=>{if(hash(value)!==prior.note_sha256)throw Object.assign(Error(dest),{code:"output_changed"});return content;});
+   }}else await vault.create(dest,content);
    if(!p.outputs.some(x=>x.path===dest))p.outputs.push({...p.intent});
+   p.stage="正文已保存，正在加入检索库";t=await save(t);p=t.payload;
+   if(await interrupt(t))return;
+   let indexed;try{indexed=await processing.catalog({operation:"publish",...identity,note_path:dest,expected_sha256:hash(content)});}
+   catch(e){if(!["output_changed","source_withdrawn"].includes(e.code))e.code="index_unavailable";throw e;}
+   Object.assign(p.outputs.find(x=>x.path===dest),indexed,{indexed:true});
    delete p.intent;p.cursor++;t=await save(t);
    await interrupt(clone(t));return;
   }
@@ -124,7 +136,7 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
   if(!paths.length)throw Object.assign(Error("没有正文成果"),{code:"empty_text"});
   if(entry.state!=="organized"||JSON.stringify(entry.note_paths)!==JSON.stringify(paths))await processing.collection({operation:"complete",updates:[{id:entry.id,expected_revision:entry.revision,note_paths:paths}]});
   if(await interrupt(t))return;
-  await cleanProjections(t);p.stage="正文已保存到 Obsidian";
+  await cleanProjections(t);p.stage="正文已保存且可检索";
   await save(t,"completed");await plugin.refreshCollection?.();
  }
  function pump(){
@@ -161,6 +173,12 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
     }
    });pump();
   },
+  async relocate(oldPath,newPath){await api.init();return serial(async()=>{
+    for(const original of tasks.filter(t=>t.payload.outputs?.some(o=>o.path===oldPath))){const t=clone(original);for(const output of t.payload.outputs)if(output.path===oldPath)output.path=newPath;await save(t);}
+    const snapshot=await processing.collection({operation:"list"});
+    const updates=snapshot.entries.filter(e=>e.note_paths.includes(oldPath)).map(e=>({id:e.id,expected_revision:e.revision,note_paths:e.note_paths.map(p=>p===oldPath?newPath:p)}));
+    if(updates.length)plugin.setCollection(await processing.collection({operation:"complete",updates}));
+  });},
   async forget(entry){await api.init();await serial(async()=>{const related=tasks.filter(x=>x.collection_id===entry.id);if(related.some(x=>!terminal(x.state)))throw Error("请先停止任务。");
    for(const t of related)accept(await processing.queue({operation:"remove",id:t.id,expected_revision:t.revision}));
    plugin.setCollection(await processing.collection({operation:"remove",ids:[entry.id]}));

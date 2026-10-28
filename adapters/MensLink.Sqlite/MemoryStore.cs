@@ -34,6 +34,25 @@ public sealed class MemoryStore(string root)
             using var reader = cmd.ExecuteReader();
             while (reader.Read()) entries.Add(Wire.Parse<MemoryEntry>(reader.GetString(0)));
         }
+        JsonElement TaskPayload(string id)
+        {
+            using var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="SELECT payload FROM refinement_tasks WHERE id=$id AND state='completed'";cmd.Parameters.AddWithValue("$id",id);
+            return Wire.Parse<JsonElement>((string?)cmd.ExecuteScalar()??throw new ContractException("memory_review_required"));
+        }
+        void Verify(JsonElement payload,JsonElement sources)
+        {
+            if(!payload.TryGetProperty("vault_root",out var vr)||string.IsNullOrWhiteSpace(vr.GetString())) throw new ContractException("memory_legacy_unverified");
+            string vaultRoot=vr.GetString()!;
+            if(sources.GetArrayLength()==0)throw new ContractException("memory_review_required");
+            foreach(var evidence in sources.EnumerateArray())
+            {
+                if(!evidence.TryGetProperty("source_id",out var sid)||!evidence.TryGetProperty("revision_id",out var rid))throw new ContractException("memory_legacy_unverified");
+                using var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="SELECT s.id FROM sources s JOIN revisions r ON r.id=s.revision_id WHERE s.id=$source AND r.id=$revision AND r.raw_hash=$sha AND s.withdrawn=0";cmd.Parameters.AddWithValue("$source",sid.GetString());cmd.Parameters.AddWithValue("$revision",rid.GetString());cmd.Parameters.AddWithValue("$sha",evidence.GetProperty("sha256").GetString());
+                if(cmd.ExecuteScalar()==null)throw new ContractException("memory_source_changed");
+                MemoryEvidence.VerifyQuote(vaultRoot,evidence);
+            }
+            MemoryEvidence.ReadVerified(vaultRoot,payload.GetProperty("report_path").GetString()!,payload.GetProperty("report_sha256").GetString()!);
+        }
         if (request.Operation == "approve")
         {
             if (string.IsNullOrWhiteSpace(request.Scope) || request.Scope.Length > 500 || request.Scope.Contains('\n')) throw new ContractException("memory_scope_required");
@@ -50,6 +69,7 @@ public sealed class MemoryStore(string root)
                 || !payload.TryGetProperty("candidates", out var candidates)) throw new ContractException("memory_review_required");
             var candidate = candidates.EnumerateArray().FirstOrDefault(x => x.GetProperty("id").GetString() == request.CandidateId);
             if (candidate.ValueKind != JsonValueKind.Object || candidate.GetProperty("decision").GetString() != "accepted") throw new ContractException("memory_review_required");
+            Verify(payload,candidate.GetProperty("sources"));
             string content = candidate.GetProperty("text").GetString()!;
             string version = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
             if (content.Length is < 1 or > 100000 || candidate.GetProperty("version").GetString() != version) throw new ContractException("invalid_argument");
@@ -80,6 +100,15 @@ public sealed class MemoryStore(string root)
             }
         }
         else if (request.Operation != "list") throw new ContractException("invalid_argument");
+        // 有效性是当前核对结果，不覆盖批准历史；来源撤销与文件人改在每次列出/批准时复核。
+        for(int i=0;i<entries.Count;i++)
+        {
+            var entry=entries[i];string validity=entry.State=="revoked"?"revoked":entry.ExpiresAt!=null&&DateTimeOffset.Parse(entry.ExpiresAt)<=DateTimeOffset.UtcNow?"expired":"current";
+            if(validity=="current")try{Verify(TaskPayload(entry.TaskId),entry.Sources);}
+            catch(Exception error) when(error is ContractException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException)
+            {validity=error is ContractException ce&&ce.Code=="memory_legacy_unverified"?"legacy_unverified":"stale";}
+            entries[i]=entry with {Validity=validity};
+        }
         tx.Commit(); return new(entries.ToArray());
     }
 }
