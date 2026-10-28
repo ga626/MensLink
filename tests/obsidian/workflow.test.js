@@ -227,3 +227,15 @@ test("搜索正文使用真实管理合同，固定旧引用单独fetch，不复
  await s.find("查看固定版本证据").events.click();assert.equal(calls[1].revision_id,hit.revision_id);assert.match(text(s.root),/历史版本证据/);
  input().value=hit.citation;input().events.input();await s.find("搜索").events.click();assert.equal(calls.at(-1).operation,"fetch");assert.equal(calls.at(-1).chunk_id,hit.chunk_id);s.mounted.dispose();
 });
+
+
+test("搜索展示折叠生成属性但保留完整证据，正文中相同语法不被删除",()=>{
+ const generated='---\nmenslink_kind: collected_text\nsource_origin: "sample.md"\nsource_raw_sha256: '+"a".repeat(64)+'\nagent_allowed: false\n---\n\n# 正文\n中文😀保持原样';
+ const s=collectionSurface("search"),base={title:"合成证据",excerpt:generated,is_current:true,locator:{start_char:0,end_char:200,line_start:1,line_end:10},citation:"menslink:fixed"};
+ const render=hit=>{s.plugin.collectionUI.catalog={query:"正文",hits:[hit],hit,busy:false};s.mounted.render();return nodes(s.root);};
+ let all=render(base);assert(all.filter(n=>n.className==="mlc-excerpt").every(n=>n.textContent==="# 正文\n中文😀保持原样"));
+ assert.equal(all.find(n=>n.tag==="pre").textContent,generated);assert.equal(all.find(n=>n.className==="mlc-evidence").tag,"details");
+ for(const hit of [{...base,locator:{...base.locator,start_char:12}},{...base,excerpt:generated.replace("menslink_kind: collected_text","custom: value")},{...base,excerpt:generated.split("agent_allowed")[0]}]){
+  all=render(hit);assert(all.filter(n=>n.className==="mlc-excerpt").every(n=>n.textContent===hit.excerpt));
+ }
+});

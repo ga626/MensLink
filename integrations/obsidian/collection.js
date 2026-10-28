@@ -87,6 +87,12 @@ function mount(container,plugin,setIcon){
   if(["completed","failed","stopped","legacy_completed"].includes(s))button(more,"删除任务记录","trash-2",()=>{deleting.add(x.id);render();},actionBusy);
   if(deleting.has(x.id)){const confirm=el(detail,"div","mlc-confirm");el(confirm,"span","","只删除任务记录，原件和笔记保留。确定删除？");button(confirm,"确认删除",null,()=>act(async()=>{await Q.forget(x);deleting.delete(x.id);selected.delete(x.id);}),actionBusy);button(confirm,"保留记录",null,()=>{deleting.delete(x.id);render();});}
  }
+ // 只折叠本产品生成的完整头部；正文、Unicode位置和复制的固定证据保持原样。
+ function readableExcerpt(hit){
+  const raw=hit.excerpt||"";
+  if(hit.locator?.start_char!==0)return raw;
+  return raw.replace(/^---\r?\nmenslink_kind: collected_text\r?\nsource_origin: [^\r\n]*\r?\n(?:source_raw_sha256: [0-9a-f]{64}\r?\n)?agent_allowed: false\r?\n---(?:\r?\n|$)/,"").trimStart();
+ }
  function renderSearch(parent){
   const state=ui.catalog||(ui.catalog={query:"",hits:[],hit:null,error:"",busy:false});
   el(parent,"h2","","搜索已入库正文");el(parent,"p","mlc-muted","本地字面检索，不调用 AI。搜索当前版本；固定引用保留原版本，撤销后不可取回。历史收集记录不会自动扫描，需显式重新核验并索引。");
@@ -101,8 +107,10 @@ function mount(container,plugin,setIcon){
   if(state.error){const n=el(parent,"p","mlf-error",state.error);n.setAttribute("role","alert");}
   if(state.searched&&!state.hits.length)el(parent,"p","mlc-muted","没有匹配的已入库正文。可换短词；“已整理”旧记录未必已加入检索库。");
   if(state.truncated)el(parent,"p","mlc-muted","结果已截断，请缩小关键词范围。");
-  for(const hit of state.hits){const row=el(parent,"article","mlr-memory");el(row,"h3","",hit.title);el(row,"p","mlc-muted",hit.excerpt);button(row,"查看固定版本证据",null,()=>run(async()=>{const r=await plugin.Host.catalog({operation:"fetch",source_id:hit.source_id,revision_id:hit.revision_id,chunk_id:hit.chunk_id});if(r.error)throw Error(r.error);state.hit=r.hit;}),state.busy);}
-  if(state.hit){const hit=state.hit,box=el(parent,"section","mlr-preflight");el(box,"h3","",hit.is_current?"当前版本证据":"历史版本证据 · 内容未替换");el(box,"p","mlc-muted",hit.title+" · 第 "+hit.locator.line_start+"–"+hit.locator.line_end+" 行");const quote=el(box,"pre","mlc-log",hit.excerpt);quote.style.whiteSpace="pre-wrap";el(box,"p","mlc-wrap",hit.citation);
+  for(const hit of state.hits){const row=el(parent,"article","mlr-memory");el(row,"h3","",hit.title);el(row,"div","mlc-excerpt",readableExcerpt(hit)||"本片段只有收集属性，展开完整证据查看。");button(row,"查看固定版本证据",null,()=>run(async()=>{const r=await plugin.Host.catalog({operation:"fetch",source_id:hit.source_id,revision_id:hit.revision_id,chunk_id:hit.chunk_id});if(r.error)throw Error(r.error);state.hit=r.hit;}),state.busy);}
+  if(state.hit){const hit=state.hit,box=el(parent,"section","mlr-preflight");el(box,"h3","",hit.is_current?"当前版本证据":"历史版本证据 · 内容未替换");el(box,"p","mlc-muted",hit.title);const readable=readableExcerpt(hit);el(box,"div","mlc-excerpt",readable||"本片段只有收集属性。");
+   const original=el(box,"details","mlc-evidence");el(original,"summary","","完整原文与版本信息");el(original,"p","mlc-muted","第 "+hit.locator.line_start+"–"+hit.locator.line_end+" 行 · 字符 "+hit.locator.start_char+"–"+hit.locator.end_char);el(original,"pre","mlc-log",hit.excerpt);el(original,"p","mlc-wrap",hit.citation);
+   if(readable!==hit.excerpt)el(box,"p","mlc-muted","收集属性已折叠；复制固定引用仍包含完整原文片段。");
    button(box,"重新核对引用",null,()=>run(async()=>{const r=await plugin.Host.catalog({operation:"fetch",source_id:hit.source_id,revision_id:hit.revision_id,chunk_id:hit.chunk_id});if(r.error){state.hit=null;throw Error(r.error);}state.hit=r.hit;}),state.busy);
    button(box,"撤销此来源的检索",null,()=>{state.withdrawId=hit.source_id;render();},state.busy);
    if(state.withdrawId===hit.source_id){el(box,"p","mlc-muted","撤销后，本地搜索和旧引用都不能返回此来源，依赖它的记忆将失效；原件和笔记保留。当前不能自动恢复发布。");button(box,"确认撤销检索",null,()=>run(async()=>{await plugin.Host.catalog({operation:"withdraw",source_id:hit.source_id});state.hit=null;state.hits=state.hits.filter(x=>x.source_id!==hit.source_id);state.withdrawId=null;await plugin.Refinement.refreshMemories?.();}),state.busy);button(box,"保留检索",null,()=>{state.withdrawId=null;render();});}
