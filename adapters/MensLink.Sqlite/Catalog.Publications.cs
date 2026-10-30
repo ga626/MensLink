@@ -42,8 +42,9 @@ public sealed partial class Catalog
         }
         else if (origin != collection.Input.Path) throw new ContractException("outside_scope");
         string vaultRoot = Path.GetFullPath(request.VaultRoot).TrimEnd(Path.DirectorySeparatorChar);
-        string key = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(vaultRoot.ToUpperInvariant()+"\n"+request.CollectionId+"\n"+(collection.Input.Kind=="file"?origin.ToUpperInvariant():origin))));
-        string uri = "menslink-collection:" + key;
+        string identityOrigin = collection.Input.Kind == "file" && !collection.Input.IsFolder
+            ? collection.Input.IdentityPath ?? origin : origin;
+        string uri = CollectionRelinkRules.SourceUri(vaultRoot, request.CollectionId!, identityOrigin, collection.Input.Kind == "file");
         if (request.Operation == "lookup")
         {
             using var c = Open(readOnly: true);

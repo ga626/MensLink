@@ -4,7 +4,7 @@ function mount(container,plugin,setIcon){
  const doc=container.ownerDocument,prefs=plugin.collectionPrefs,selected=plugin.collectionSelection,Q=plugin.CollectionQueue;
  const ui=plugin.collectionUI||(plugin.collectionUI={query:"",scroll:{}});
  let disposed=false,query=ui.query,feedback="",confirmAll=false,actionBusy=false,adding=null,addingHolder=null,viewOpen=false;
- const expanded=new Set(),deleting=new Set(),root=doc.createElement("div");root.className="mlc";container.replaceChildren(root);
+ const expanded=new Set(ui.relink?[ui.relink.id]:[]),deleting=new Set(),root=doc.createElement("div");root.className="mlc";container.replaceChildren(root);
  function el(p,t,c,text){const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;}
  function button(p,label,icon,fn,disabled=false){const b=el(p,"button","mlc-button");b.type="button";b.disabled=disabled;b.dataset.focus=label+"-"+(p.closest("[data-id]")?.dataset.id||"global");if(icon){const i=el(b,"span","mlc-icon");i.setAttribute("aria-hidden","true");setIcon(i,icon);}el(b,"span","",label);b.addEventListener("click",()=>Promise.resolve().then(fn).catch(e=>{feedback=e.message;render();}));return b;}
  const save=()=>plugin.saveCollectionPrefs();
@@ -84,8 +84,26 @@ function mount(container,plugin,setIcon){
   for(const relative of outputs)button(detail,relative.replace("MensLink/收集/已整理/",""),"file-text",()=>Q.open(relative)).classList.add("mlc-output");
   if(p?.projection_warning)el(detail,"p","mlc-muted",p.projection_warning);
   const more=el(detail,"div","mlc-row-actions");if(job&&!['completed','failed','stopped'].includes(s))button(more,"停止任务","square",()=>act(()=>Q.control(job.id,"stop")),actionBusy);if(["file","url"].includes(x.input.kind))button(more,"打开原件","external-link",()=>plugin.Host.openSource(x));
+  if(x.input.kind==="file"&&!x.input.is_folder)button(more,"重新关联原件","folder-search",()=>{ui.relink={id:x.id,path:"",plan:null,error:""};render();},actionBusy||!!job&&!['completed','failed','stopped'].includes(s));
+  if(ui.relink?.id===x.id)renderRelink(detail,x);
   if(["completed","failed","stopped","legacy_completed"].includes(s))button(more,"删除任务记录","trash-2",()=>{deleting.add(x.id);render();},actionBusy);
   if(deleting.has(x.id)){const confirm=el(detail,"div","mlc-confirm");el(confirm,"span","","只删除任务记录，原件和笔记保留。确定删除？");button(confirm,"确认删除",null,()=>act(async()=>{await Q.forget(x);deleting.delete(x.id);selected.delete(x.id);}),actionBusy);button(confirm,"保留记录",null,()=>{deleting.delete(x.id);render();});}
+ }
+ function renderRelink(parent,entry){
+  const draft=ui.relink,box=el(parent,"section","mlc-review");box.setAttribute("aria-label","重新关联原件");
+  el(box,"h3","","原件移动到哪里了？");
+  el(box,"p","mlc-muted","仅核对你指定的这一个 MD/TXT 文件。旧位置须已不存在，内容须与上次入库原件逐字一致；不扫描磁盘、不合并副本。");
+  el(box,"p","mlc-wrap","原位置："+entry.input.path);
+  const field=el(box,"label","mlf-field");el(field,"span","","新的文件位置");const input=el(field,"input");input.type="text";input.value=draft.path;input.disabled=actionBusy;input.dataset.focus="relink-path-"+entry.id;
+  input.addEventListener("input",()=>{draft.path=input.value;draft.plan=null;draft.error="";render();});
+  async function run(fn){await act(async()=>{draft.error="";try{await fn();}catch(e){draft.plan=null;draft.error=e.message;}});}
+  button(box,"浏览新位置","folder-open",()=>run(async()=>{const picked=await plugin.Host.pickItems();if(!picked.length)return;if(picked.length!==1||picked[0].isFolder)throw Error("请只选择一个 MD/TXT 文件。");draft.path=picked[0].path;draft.plan=null;}),actionBusy);
+  button(box,actionBusy?"正在核对…":"核对新文件",null,()=>run(async()=>{draft.plan=await plugin.Host.previewRelink(entry,draft.path.trim());}),actionBusy||!draft.path.trim());
+  if(draft.error){const error=el(box,"p","mlf-error",draft.error);error.setAttribute("role","alert");}
+  if(draft.plan){const plan=draft.plan;el(box,"p","","新文件与已入库原件逐字一致。确认后只更新位置，来源身份、现有笔记和历史引用保留；不会自动整理或开放给 Agent。");el(box,"p","mlc-wrap","新位置："+plan.new_path);
+   button(box,"确认关联",null,()=>run(async()=>{await plugin.Host.confirmRelink(plan);ui.relink=null;feedback="原件位置已更新，来源和旧引用保留。需要收录新变化时，再点击“检查原件更新”。";}),actionBusy);
+  }
+  button(box,"取消关联",null,()=>{ui.relink=null;render();},actionBusy);
  }
  // 只折叠本产品生成的完整头部；正文、Unicode位置和复制的固定证据保持原样。
  function readableExcerpt(hit){

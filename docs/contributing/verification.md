@@ -1,5 +1,7 @@
 # 定向验证与证据
 
+原件重新关联：collection-queue.test.js增加实际CLI/SQLite的移动→预览→确认→更新链、两次移动、历史引用、hash/位置/活动任务冲突、过期/伪造预览、撤销、人改和快照审计恢复。workflow.test.js增加二次确认、输入保留、编辑失效及行内错误/取消。无MCP执行合同变化；候选冻结后运行受影响插件组与Core，再在实际Obsidian只移动项目合成原件、核对旧对象保留和重载，不用私人原件制造故障。
+
 本地提炼与记忆扩展：构建后沿用 refinement.test.js 与 workflow.test.js，覆盖报告输入防循环、Unicode证据、逐条复核、保存/正式记忆分离、来源/报告冲突、范围/到期/CAS撤销以及本地自动时段与每日上限；collection.test.js 与 collection-queue.test.js 复核原功能。冻结候选后通过 MENSLINK_SELECTION_CLI 指向同一候选 CLI 执行一次完整受影响检查，真实宿主另验新增合成样本、旧对象逐一摘要保留、重载和原生笔记。不读取私人正文或付费调用。
 
 当前提供自用开发候选及指定 Vault 本机部署，没有稳定 Release。实际安装与宿主结果以绑定候选身份的本机回执为准，摘要登记在 [当前状态](../../project_status/current.md)。

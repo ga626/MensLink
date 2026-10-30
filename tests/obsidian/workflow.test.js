@@ -61,6 +61,22 @@ function collectionSurface(filter="pending"){
 test("全部继续只恢复执行队列，不隐式读取旧收集记录",async()=>{
  const {find,calls,plugin,mounted}=collectionSurface();plugin.CollectionQueue.paused=true;mounted.render();await find("全部继续").events.click();assert.deepEqual(calls,["resume"]);
 });
+
+test("原件关联先核对再确认；通知保留新位置，编辑后旧预览作废",async()=>{
+ const {root,plugin,mounted,find,listeners}=collectionSurface("organized");const calls=[];
+ plugin.Host={async previewRelink(entry,p){calls.push(["preview",p]);return {collection_id:entry.id,new_path:p};},async confirmRelink(plan){calls.push(["confirm",plan.new_path]);}};
+ await find("旧记录.md").events.click();await find("重新关联原件").events.click();assert.equal(calls.length,0);assert.equal(find("确认关联"),undefined);
+ let input=nodes(root).find(n=>n.dataset.focus==="relink-path-old");input.value="D:/synthetic/新位置.md";input.events.input();for(const fn of listeners)fn();input=nodes(root).find(n=>n.dataset.focus==="relink-path-old");assert.equal(input.value,"D:/synthetic/新位置.md");
+ await find("核对新文件").events.click();assert.deepEqual(calls,[["preview","D:/synthetic/新位置.md"]]);assert(find("确认关联"));
+ input=nodes(root).find(n=>n.dataset.focus==="relink-path-old");input.value="D:/synthetic/再选位置.md";input.events.input();assert.equal(find("确认关联"),undefined);
+ await find("核对新文件").events.click();await find("确认关联").events.click();assert.deepEqual(calls[2],["confirm","D:/synthetic/再选位置.md"]);assert.match(text(root),/原件位置已更新/);
+});
+
+test("关联拒绝在行内显示并移走旧确认；取消保留收集记录",async()=>{
+ const {root,plugin,find}=collectionSurface("organized");let writes=0;plugin.Host={async previewRelink(){throw Error("新文件与已入库原件的字节内容不同");},async confirmRelink(){writes++;}};
+ await find("旧记录.md").events.click();await find("重新关联原件").events.click();const input=nodes(root).find(n=>n.dataset.focus==="relink-path-old");input.value="D:/synthetic/错误.md";input.events.input();await find("核对新文件").events.click();assert.match(text(root),/字节内容不同/);assert(nodes(root).some(n=>n.role==="alert"));assert.equal(find("确认关联"),undefined);
+ await find("取消关联").events.click();assert.equal(writes,0);assert.equal(plugin.collectionEntries.length,1);assert.equal(find("核对新文件"),undefined);
+});
 test("已整理笔记快捷进入共享提炼创建器，显示设置收起到视图菜单",async()=>{
  const {root,plugin,calls,mounted,find}=collectionSurface("organized");plugin.collectionSelection.add("old");mounted.render();await find("提炼经验").events.click();assert.deepEqual(calls,["experience"]);assert.equal(find("全部继续"),undefined);assert(nodes(root).some(n=>n.tag==="details"&&n.className==="mlc-view-menu"));
 });

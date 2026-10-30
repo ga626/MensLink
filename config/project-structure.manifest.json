@@ -444,6 +444,18 @@
     {
       "path": "docs/adr/0010-bounded-background-read.md",
       "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CollectionRelinkContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CollectionRelinkStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0011-confirmed-source-relink.md",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

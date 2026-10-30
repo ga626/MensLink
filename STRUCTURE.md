@@ -1,5 +1,7 @@
 # 工程结构
 
+原件位置增量：`CollectionRelinkContracts.cs` / `CollectionRelinkStore.cs` 经CLI管理入口实现单文件预览、字节核对和位置确认，保留首次路径锚点、来源修订与历史任务；中栏详情复用既有表单。见 [ADR 0011](docs/adr/0011-confirmed-source-relink.md)。
+
 后台读取增量：`CollectionReadContracts.cs` 与 `CollectionReadStore.cs` 保存已确认任务的有界后台请求、代次与暂存结果；`CatalogBackup.cs`/`BackupContracts.cs` 提供数据库一致快照、核对及新目录恢复。CLI进程只调用Core限定读取，Vault发布仍归插件API。见 [ADR 0010](docs/adr/0010-bounded-background-read.md)。
 
 统一来源增量：`CatalogContracts.cs` 与 `Catalog.Publications.cs` 将确认后的收集正文、生成路径映射和提炼来源接入同一 Catalog；`MemoryEvidence.cs` 在核心核对文件与原句，MemoryStore 在批准/列出时核对修订及有效性。见 [ADR 0009](docs/adr/0009-catalog-publication-memory-evidence.md)。

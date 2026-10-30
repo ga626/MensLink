@@ -18,6 +18,51 @@ function setup(t){
  return {root,base,call,processing,plugin,vault,files,notes,add,seed,paste,make,TFile,get host(){return host;},async restart(){host.dispose();await host.waitIdle();host=make();await host.init();return host;}};
 }
 async function until(fn){const end=Date.now()+20000;while(!fn()){if(Date.now()>end)throw Error("队列未在限定时间完成");await new Promise(r=>setTimeout(r,10));}}
+
+function previewRelink(s,entry,newPath){return s.call("collection-relink",{operation:"preview",collection_id:entry.id,expected_revision:entry.revision,new_path:newPath,vault_root:s.base}).plan;}
+function currentEntry(s,id){return s.call("collection",{operation:"list"}).entries.find(x=>x.id===id);}
+test("原件两次移动：只确认指定同字节文件，保持身份/旧引用，更新复用原笔记",async t=>{
+ const s=setup(t),entry=await s.seed("移动前😀.md","# 原件迁移\n原件移动唯一标记😀");await s.host.start([entry]);await s.host.waitIdle();
+ const original=currentEntry(s,entry.id),first=s.call("catalog",{operation:"search",query:"原件移动唯一标记"}).hits[0],output=s.notes()[0],oldText=await s.vault.read(s.files.get(output));
+ const moved=path.join(s.root,"移动后😀.txt");fs.renameSync(entry.input.path,moved);const plan=previewRelink(s,original,moved);
+ assert.equal(currentEntry(s,entry.id).revision,original.revision);assert.equal(currentEntry(s,entry.id).input.path,entry.input.path);
+ s.call("collection-relink",{operation:"confirm",plan});let linked=currentEntry(s,entry.id);assert.equal(linked.id,entry.id);assert.equal(linked.input.identity_path,entry.input.path);assert.equal(linked.revision,original.revision+1);
+ assert.equal(s.call("catalog",{operation:"lookup",collection_id:entry.id,origin:moved,vault_root:s.base}).publication.source_id,first.source_id);
+ assert.equal(s.call("catalog",{operation:"search",query:"原件移动唯一标记"}).hits[0].revision_id,first.revision_id);assert.equal(await s.vault.read(s.files.get(output)),oldText);
+ assert.throws(()=>s.call("collection-queue",{operation:"create",collection_id:entry.id,state:"queued",payload:{input:original.input}}),/outside_scope/);
+ fs.writeFileSync(moved,"# 原件迁移\n原件迁移后的新标记😀");await s.host.start([linked]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"completed");
+ const next=s.call("catalog",{operation:"search",query:"迁移后的新标记"}).hits[0];assert.equal(next.source_id,first.source_id);assert.notEqual(next.revision_id,first.revision_id);assert.deepEqual(s.notes(),[output]);
+ const old=s.call("catalog",{operation:"fetch",source_id:first.source_id,revision_id:first.revision_id,chunk_id:first.chunk_id}).hit;assert.equal(old.citation,first.citation);assert.match(old.excerpt,/原件移动唯一标记/);
+ const second=path.join(s.root,"再次移动.md");fs.renameSync(moved,second);linked=currentEntry(s,entry.id);s.call("collection-relink",{operation:"confirm",plan:previewRelink(s,linked,second)});
+ const final=currentEntry(s,entry.id);assert.equal(final.input.identity_path,entry.input.path);assert.equal(s.call("catalog",{operation:"lookup",collection_id:entry.id,origin:second,vault_root:s.base}).publication.source_id,first.source_id);
+ const restored=path.join(s.root,"relink-restored"),backup=s.call("backup",{operation:"create"}).backup;
+ assert(backup);s.call("backup",{operation:"restore-copy",id:backup.id,target_root:restored});
+ const {DatabaseSync}=require("node:sqlite"),db=new DatabaseSync(path.join(restored,"catalog.sqlite"),{readOnly:true});try{assert.equal(db.prepare("SELECT count(*) AS n FROM collection_relinks").get().n,2);assert.equal(JSON.parse(db.prepare("SELECT payload FROM collection_items WHERE id=?").get(entry.id).payload).identity_path,entry.input.path);}finally{db.close();}
+});
+test("重新关联拒绝副本、内容不同、路径占用、目录和无历史依据；不合并来源",async t=>{
+ const s=setup(t),entry=await s.seed("有依据.md","# 同一原件\n相同内容不等于同一来源");await s.host.start([entry]);await s.host.waitIdle();const old=currentEntry(s,entry.id),copy=path.join(s.root,"副本.md");fs.copyFileSync(entry.input.path,copy);
+ assert.throws(()=>previewRelink(s,old,copy),/relink_old_path_present/);fs.unlinkSync(entry.input.path);fs.writeFileSync(copy,"改变过的内容");assert.throws(()=>previewRelink(s,old,copy),/relink_content_mismatch/);
+ fs.writeFileSync(copy,"# 同一原件\n相同内容不等于同一来源");const occupied=await s.add({name:"已收集副本.md",path:copy,kind:"file"});assert.notEqual(occupied.id,entry.id);assert.throws(()=>previewRelink(s,old,copy),/relink_location_conflict/);
+ const folder=path.join(s.root,"目录不能冒充文件");fs.mkdirSync(folder);assert.throws(()=>previewRelink(s,old,folder),/relink_single_file_only/);
+ const unsupported=await s.seed("未入库.md","无依据的原文");const fresh=path.join(s.root,"无依据新位置.md");fs.renameSync(unsupported.input.path,fresh);assert.throws(()=>previewRelink(s,unsupported,fresh),/relink_baseline_missing/);
+ assert.equal(currentEntry(s,old.id).revision,old.revision);assert.equal(s.call("catalog",{operation:"search",query:"相同内容不等于同一来源"}).hits.length,1);
+});
+test("重新关联的预览过期、伪造、活动任务和旧位置重现均拒绝；撤销不复活",async t=>{
+ const s=setup(t),entry=await s.seed("受控迁移.md","# 受控迁移\n撤销后不能重新发布");await s.host.start([entry]);await s.host.waitIdle();let old=currentEntry(s,entry.id);const moved=path.join(s.root,"受控新位置.md");fs.renameSync(entry.input.path,moved);let plan=previewRelink(s,old,moved);
+ assert.throws(()=>s.call("collection-relink",{operation:"confirm",plan:{...plan,source_id:require("node:crypto").randomUUID()}}),/changed_since_preview/);
+ const time=fs.statSync(moved).mtimeMs;fs.utimesSync(moved,new Date(time+20000),new Date(time+20000));assert.throws(()=>s.call("collection-relink",{operation:"confirm",plan}),/changed_since_preview/);
+ plan=previewRelink(s,old,moved);fs.writeFileSync(entry.input.path,"旧位置重新出现");assert.throws(()=>s.call("collection-relink",{operation:"confirm",plan}),/relink_old_path_present/);fs.unlinkSync(entry.input.path);
+ const job=s.call("collection-queue",{operation:"create",collection_id:entry.id,state:"queued",payload:{input:old.input}}).tasks[0];assert.throws(()=>previewRelink(s,old,moved),/relink_task_active/);
+ s.call("collection-queue",{operation:"save",id:job.id,expected_revision:job.revision,state:"paused",payload:job.payload});assert.throws(()=>previewRelink(s,old,moved),/relink_task_active/);
+ const paused=s.call("collection-queue",{operation:"list"}).tasks[0];s.call("collection-queue",{operation:"save",id:job.id,expected_revision:paused.revision,state:"stopped",payload:job.payload});
+ plan=previewRelink(s,old,moved);s.call("catalog",{operation:"withdraw",source_id:plan.source_id});s.call("collection-relink",{operation:"confirm",plan});assert.equal(s.call("catalog",{operation:"search",query:"撤销后不能重新发布"}).hits.length,0);
+ assert.throws(()=>s.call("collection-relink",{operation:"confirm",plan}),/collection_changed/);old=currentEntry(s,entry.id);await s.restart();await s.host.start([old]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).payload.failures[0].code,"source_withdrawn");
+});
+test("重新关联不触碰人工笔记；后续更新继续受人改保护",async t=>{
+ const s=setup(t),entry=await s.seed("人改迁移.md","# 人改迁移\n原件仍可核对");await s.host.start([entry]);await s.host.waitIdle();const note=s.files.get(s.notes()[0]);await s.vault.process(note,text=>text+"\n人工批注不可覆盖");
+ const moved=path.join(s.root,"人改新位置.md");fs.renameSync(entry.input.path,moved);s.call("collection-relink",{operation:"confirm",plan:previewRelink(s,currentEntry(s,entry.id),moved)});assert.match(await s.vault.read(note),/人工批注不可覆盖/);
+ fs.writeFileSync(moved,"# 原件已改\n更新仍应保护批注");await s.host.start([currentEntry(s,entry.id)]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).payload.failures[0].code,"output_changed");assert.match(await s.vault.read(note),/人工批注不可覆盖/);assert.equal(s.notes().length,1);
+});
 test("队列分表、CAS、终态不能复活，旧清单不自动读取",async t=>{
  const s=setup(t),entry=await s.paste();await s.host.init();assert.equal(s.host.tasks.length,0);
  const old=s.call("refinement",{operation:"create",state:"queued",payload:{title:"原有提炼"}}).tasks[0];

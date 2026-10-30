@@ -55,6 +55,18 @@ public sealed class CollectionQueueStore(string root)
                     if (tasks.Count >= 1000) throw new ContractException("collection_queue_limit");
                     if (!Guid.TryParse(request.CollectionId, out _) || request.State != "queued") throw new ContractException("invalid_argument");
                     if (tasks.Any(t => t.CollectionId == request.CollectionId && !CollectionQueueRules.Terminal(t.State))) throw new ContractException("collection_changed");
+                    // 重新关联之后，旧页面/旧任务不能再以旧位置重建执行。
+                    using (var confirmed = c.CreateCommand())
+                    {
+                        confirmed.Transaction = tx; confirmed.CommandText = "SELECT payload FROM collection_items WHERE id=$id";
+                        confirmed.Parameters.AddWithValue("$id", request.CollectionId);
+                        var input = Wire.Parse<CollectionInput>((string?)confirmed.ExecuteScalar() ?? throw new ContractException("collection_changed"));
+                        if (input.IdentityPath is not null)
+                        {
+                            if (!request.Payload.TryGetProperty("input", out var taskInput)) throw new ContractException("outside_scope");
+                            CollectionReadRules.Confirm(input, Wire.Parse<CollectionInput>(taskInput.GetRawText()));
+                        }
+                    }
                     var item = new CollectionJob(Guid.NewGuid().ToString(), request.CollectionId!, 1, "queued", request.Payload);
                     tasks.Insert(0, item);
                     Run("INSERT INTO collection_jobs VALUES($id,$collection,1,'queued',$payload)", ("$id", item.Id), ("$collection", item.CollectionId), ("$payload", Wire.Serialize(item.Payload)));

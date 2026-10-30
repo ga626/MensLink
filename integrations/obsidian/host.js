@@ -84,6 +84,8 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     openNote,publish,queue,
     catalog:request=>processing.catalog(request),
     backup:request=>processing.backup(request),
+    async previewRelink(entry,newPath){return (await processing.relink({operation:"preview",collection_id:entry.id,expected_revision:entry.revision,new_path:newPath,vault_root:vault.adapter.getBasePath()})).plan;},
+    async confirmRelink(plan){const result=await processing.relink({operation:"confirm",plan});await plugin.refreshCollection();return result;},
     changed:()=>plugin.notifyCollection?.(),
     collection:request=>processing.collection(request),
     async collectItems(items){

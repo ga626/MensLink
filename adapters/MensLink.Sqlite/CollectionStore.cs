@@ -44,6 +44,8 @@ public sealed class CollectionStore(string root)
                 if (request.Items is null || request.Items.Length is < 1 or > 100) throw new ContractException("invalid_argument");
                 foreach (var item in request.Items)
                 {
+                    // 稳定位置只由重新关联事务设置，新增来源不能冒用历史身份。
+                    if (item is null || item.IdentityPath is not null) throw new ContractException("invalid_argument");
                     string key = CollectionRules.Key(item);
                     if (!keys.Add(key)) continue;
                     if (entries.Count >= CollectionRules.MaxEntries) throw new ContractException("collection_limit");

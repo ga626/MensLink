@@ -1,7 +1,9 @@
 namespace MensLink.Core;
 
 public sealed record CollectionInput(string Name, string Path, string Kind = "file", string? Text = null,
-    string Category = "待整理", bool Demo = false, bool IsFolder = false, long? Size = null);
+    string Category = "待整理", bool Demo = false, bool IsFolder = false, long? Size = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? IdentityPath = null);
 public sealed record CollectionEntry(string Id, CollectionInput Input, string CreatedAt, long Revision,
     string State, string[] NotePaths);
 public sealed record CollectionUpdate(string Id, long ExpectedRevision, string[] NotePaths);
