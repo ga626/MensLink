@@ -11,7 +11,7 @@ function renderSettings(container,plugin){
   let n=section("保存与收集");
   e(n,"p","","正文保存在 MensLink/收集/已整理；待整理和整理失败目录保存任务说明。原件保持原位，已有笔记不覆盖。");
   e(n,"p","mlf-muted","当前可整理 UTF-8 MD/TXT 和粘贴文字；网页、媒体等未接通的格式进入整理失败并显示原因。仅处理你点击“加入并整理”的范围。");
-  const background=e(n,"label","mlf-field"),toggle=e(background,"input");toggle.type="checkbox";toggle.checked=plugin.config?.collectionBackground!==false;
+  const background=e(n,"label","mlf-background-toggle"),toggle=e(background,"input");toggle.type="checkbox";toggle.checked=plugin.config?.collectionBackground!==false;
   e(background,"span","","后台读取电脑资料（下次任务生效）");
   toggle.addEventListener("change",async()=>{const previous=plugin.config.collectionBackground;toggle.disabled=true;try{plugin.config.collectionBackground=toggle.checked;await plugin.saveData(plugin.config);}catch(error){plugin.config.collectionBackground=previous;toggle.checked=previous!==false;status.textContent="设置未保存："+error.message;}finally{toggle.disabled=false;}});
   e(n,"p","mlf-muted","仅处理已确认的收集范围；关闭 Obsidian 后，已开始的后台读取可完成并暂存，未开始的任务等待重开。重新打开后点击继续，核对原件再写入笔记。暂停会取消本次读取；关闭此开关可回到前台模式。");
