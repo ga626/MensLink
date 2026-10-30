@@ -32,4 +32,4 @@
 @container(max-width:360px){.mlc-header{gap:8px}.mlc-filters{gap:4px}.mlc-controls{align-items:stretch}.mlc-view-options{min-width:min(240px,90cqw);max-width:100cqw}.mlc-task-line{flex-wrap:wrap}.mlc-row-actions{flex-wrap:wrap;max-width:100%}.mlc-check{max-width:100%}}
 
 .mlc-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 var(--font-text);margin:12px 0}.mlc-evidence{margin:12px 0}.mlc-evidence>summary{cursor:pointer;color:var(--text-muted)}
-.mlf-background-toggle{display:flex;align-items:center;gap:8px;margin:14px 0}.mlf-background-toggle input[type=checkbox]{width:auto;height:auto;flex:0 0 auto;margin:0}
+.mlf-background-toggle{display:flex;align-items:center;gap:8px;margin:14px 0}.mlf-background-toggle input[type=checkbox]{width:var(--checkbox-size,16px);height:var(--checkbox-size,16px);min-width:var(--checkbox-size,16px);flex:0 0 auto;margin:0}
