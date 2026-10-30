@@ -103,3 +103,40 @@ test("同一真实来源贯穿收集、检索、提炼、人工批准与撤销�
  for(const c of candidates)await refinement.reviewCandidate(task.id,c.id,c.id===candidates[0].id?"accepted":"rejected");await refinement.publish(task.id);await refinement.approveMemory(task.id,candidates[0].id,{scope:"跨链合成验证"});assert.equal(refinement.memories.length,1);assert.equal(refinement.memories[0].validity,"current");assert.equal(refinement.memories[0].agent_allowed,false);
  s.call("catalog",{operation:"withdraw",source_id:output.source_id});await refinement.refreshMemories();assert.equal(refinement.memories[0].validity,"stale");assert.equal(s.call("catalog",{operation:"search",query:"同一来源修订"}).hits.length,0);
 });
+
+function useBackground(s){
+ s.processing.read=async request=>s.call("collection-read",request);
+ s.processing.wakeWorker=()=>s.call("collection-worker");
+}
+test("真实后台暂存接入队列，正文再次核对后发布且释放缓存",async t=>{
+ const s=setup(t);useBackground(s);const entry=await s.seed("后台.md","后台新资料唯一短句😀");
+ let inline=0;const prepare=s.processing.prepare;s.processing.prepare=async p=>{inline++;return prepare(p);};
+ await s.host.start([entry]);await s.host.waitIdle();const job=s.host.latest(entry.id);
+ assert.equal(job.state,"completed");assert.equal(job.payload.read_mode,"background-v1");assert.equal(inline,0,"已准备正文不再走前台全文读取");
+ assert.equal(s.call("collection-read",{operation:"status",job_id:job.id}).read.result,null);
+ assert.equal(s.call("catalog",{operation:"search",query:"后台新资料唯一短句"}).hits.length,1);
+});
+test("后台完成时宿主已退出：暂存可回读，重新打开须继续且不重复",async t=>{
+ const s=setup(t);useBackground(s);const entry=await s.seed("关闭宿主.md","宿主关闭期间的合成正文");
+ let requested=false;s.processing.wakeWorker=()=>{requested=true;};
+ await s.host.start([entry]);await until(()=>requested);const id=s.host.latest(entry.id).id;
+ s.host.dispose();await s.host.waitIdle();assert.equal(s.notes().length,0);
+ const drained=s.call("collection-worker");assert.equal(drained.prepared_jobs,1);assert.equal(drained.vault_writes,0);
+ assert.equal(s.call("collection-read",{operation:"status",job_id:id}).read.state,"ready");
+ s.processing.wakeWorker=()=>s.call("collection-worker");await s.restart();assert.equal(s.host.latest(entry.id).state,"paused");
+ assert.match(s.host.latest(entry.id).payload.stage,/后台正文已准备/);assert.equal(s.notes().length,0);
+ await s.host.control(id,"resume");await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"completed");assert.equal(s.notes().length,1);
+});
+test("后台读取中暂停、代次取消和前台回退不会偷偷发布",async t=>{
+ const s=setup(t);useBackground(s);const entry=await s.seed("暂停后台.md","明确暂停的正文");let requested=false;
+ s.processing.wakeWorker=()=>{requested=true;};await s.host.start([entry]);await until(()=>requested);
+ const id=s.host.latest(entry.id).id;await s.host.control(id,"pause");await s.host.waitIdle();
+ assert.equal(s.call("collection-read",{operation:"status",job_id:id}).read.state,"cancelled");assert.equal(s.call("collection-worker").prepared_jobs,0);assert.equal(s.notes().length,0);
+ s.plugin.config.collectionBackground=false;await s.host.control(id,"resume");await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"completed");
+});
+test("后台完成后原件已变，发布前拒绝旧暂存",async t=>{
+ const s=setup(t);useBackground(s);const entry=await s.seed("后台冲突.md","后台旧正文");
+ s.processing.wakeWorker=()=>{s.call("collection-worker");fs.writeFileSync(entry.input.path,"后台准备后的新正文");};
+ await s.host.start([entry]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"failed");assert.equal(s.notes().length,0);assert.equal(s.call("status").source_count,0);
+ assert.equal(s.host.latest(entry.id).payload.failures[0].code,"changed_since_preview");
+});

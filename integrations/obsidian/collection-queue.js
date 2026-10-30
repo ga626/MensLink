@@ -5,6 +5,8 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const terminal=s=>["completed","failed","stopped"].includes(s);
 const states={queued:"排队中",running:"正在整理",paused:"已暂停",completed:"已整理",failed:"整理失败",stopped:"已停止"};
 const errors={
+ background_unavailable:["后台读取尚未完成，已停止本次等待。","暂存结果保留；可重试或关闭后台读取后使用前台模式。","limited"],
+ collection_read_limit:["后台暂存达到容量上限。","先处理已有任务，或关闭后台读取后重试。","conditional"],
  index_unavailable:["正文已保留，但尚未进入检索库。","重试时将核对已有正文并继续建索引，不重复生成。","conditional"],
  source_withdrawn:["此来源已撤销，不能自动重新发布。","原件和笔记保留；请核对撤销记录。","none"],
  format_not_supported:["此格式尚未接入正文解析。","先转换为 UTF-8 的 MD/TXT，再重新添加。","none"],
@@ -63,10 +65,27 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
  async function interrupt(t){
   const request=requests.get(t.id)||(paused?"paused":null);
   if(!request&&!closed)return false;
+  if(processing.read&&!closed)await processing.read({operation:"cancel",job_id:t.id});
   t.payload.stage=request==="stopped"?"已停止；已有成果保留":"已暂停；继续时复核原件";
   requests.delete(t.id);t=await save(t,request==="stopped"?"stopped":"paused");
   if(!closed)await projection(clone(t));
   return true;
+ }
+ async function background(t){
+  let read=(await processing.read({operation:"request",job_id:t.id})).read;
+  if(!["ready","failed"].includes(read.state))processing.wakeWorker();
+  const started=Date.now();let polls=0;
+  while(!["ready","failed"].includes(read.state)){
+   if(closed)return null;
+   if(requests.get(t.id)||paused){await processing.read({operation:"cancel",job_id:t.id});return null;}
+   if(Date.now()-started>60000)throw Object.assign(Error("等待后台读取超过60秒"),{code:"background_unavailable"});
+   await new Promise(r=>setTimeout(r,100));
+   read=(await processing.read({operation:"status",job_id:t.id})).read;
+   if(!read||read.state==="cancelled")return null;
+   if(++polls%10===0&&read.state==="pending")processing.wakeWorker();
+  }
+  if(read.state==="failed")throw Object.assign(Error(read.error),{code:read.error});
+  return read.result;
  }
  async function step(id){
   let t=clone(current(id)),p=t.payload;
@@ -78,7 +97,11 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
    if(p.input.kind==="url")p.failures.push(failure("web_not_connected",p.input.path));
    else if(p.input.kind==="paste")p.manifest=[{name:p.input.name,path:p.input.path,text_hash:hash(p.input.text||"")}];
    else{
-    const prepared=await processing.prepare([p.input.path]);
+    const useBackground=processing.read&&processing.wakeWorker&&plugin.config?.collectionBackground!==false;
+    if(useBackground){p.read_mode="background-v1";p.stage="后台读取已确认范围；关闭宿主后继续，写入等待宿主";t=await save(t);p=t.payload;}
+    const prepared=useBackground?await background(t):await processing.prepare([p.input.path]);
+    if(closed)return;
+    if(!prepared){await interrupt(t);return;}
     if(await interrupt(t))return;
     p.manifest=prepared.entries.map(x=>({name:x.name,path:x.path,raw_hash:x.raw_hash,error:x.error}));
     const skipped=prepared.warnings.filter(w=>!prepared.entries.some(x=>x.error&&w.includes(x.path)));
@@ -94,7 +117,9 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
    let text,raw,preview;
    if(p.input.kind==="paste")text=p.input.text;
    else{
-    const result=await processing.prepare([source.path]),item=result.entries[0];
+    const staged=p.read_mode&&processing.read?(await processing.read({operation:"status",job_id:t.id})).read:null;
+    const cached=staged?.state==="ready"?staged.result.entries.find(x=>x.path===source.path):null;
+    const item=cached||(await processing.prepare([source.path])).entries[0];
     if(await interrupt(t))return;
     if(!item||item.error){p.failures.push(failure(item?.error||"source_unavailable",source.path));p.cursor++;await save(t);return;}
     if(item.raw_hash!==source.raw_hash)throw Object.assign(Error("原件内容已变化"),{code:"changed_since_preview"});
@@ -137,12 +162,12 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
   if(entry.state!=="organized"||JSON.stringify(entry.note_paths)!==JSON.stringify(paths))await processing.collection({operation:"complete",updates:[{id:entry.id,expected_revision:entry.revision,note_paths:paths}]});
   if(await interrupt(t))return;
   await cleanProjections(t);p.stage="正文已保存且可检索";
-  await save(t,"completed");await plugin.refreshCollection?.();
+  await save(t,"completed");if(processing.read)await processing.read({operation:"release",job_id:t.id});await plugin.refreshCollection?.();
  }
  function pump(){
   if(pumping||closed)return;pumping=true;
   void (async()=>{try{while(!closed&&!paused){const t=tasks.slice().reverse().find(x=>["queued","running"].includes(x.state));if(!t)break;
-   await serial(async()=>{try{await step(t.id);}catch(e){const now=clone(current(t.id));if(!terminal(now.state)){const code={EACCES:"output_unavailable",EPERM:"output_unavailable",ENOSPC:"disk_full",EBUSY:"file_busy"}[e.code]||e.code||"unknown";now.payload.failures.push(failure(code,now.payload.input.path,e.message,now.payload.stage));now.payload.stage="处理失败";const failed=await save(now,"failed");await projection(clone(failed));}}});
+   await serial(async()=>{try{await step(t.id);}catch(e){if(closed)return;const now=clone(current(t.id));if(!terminal(now.state)){const code={EACCES:"output_unavailable",EPERM:"output_unavailable",ENOSPC:"disk_full",EBUSY:"file_busy"}[e.code]||e.code||"unknown";now.payload.failures.push(failure(code,now.payload.input.path,e.message,now.payload.stage));now.payload.stage="处理失败";const failed=await save(now,"failed");await projection(clone(failed));}}});
    await new Promise(r=>setTimeout(r,0));
   }}catch(e){plugin.collectionQueueError="队列保存失败，已停止运行："+e.message;notify();}finally{pumping=false;}})();
  }
@@ -151,7 +176,7 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
   latest(id){return tasks.find(x=>x.collection_id===id);},
   state(entry){return api.latest(entry.id)?.state||(entry.state==="organized"?"legacy_completed":"legacy_pending");},
   request(id){return requests.get(id);},
-  async init(){if(ready)return ready;ready=serial(async()=>{accept(await processing.queue({operation:"list"}));for(const value of tasks.filter(x=>["queued","running"].includes(x.state))){const t=clone(value);t.payload.stage="上次未完成；点击继续恢复";await save(t,"paused");}}).catch(e=>{ready=null;throw e;});return ready;},
+  async init(){if(ready)return ready;ready=serial(async()=>{accept(await processing.queue({operation:"list"}));for(const value of tasks.filter(x=>["queued","running"].includes(x.state))){const t=clone(value);const read=t.payload.read_mode&&processing.read?(await processing.read({operation:"status",job_id:t.id})).read:null;t.payload.stage=read?.state==="ready"?"后台正文已准备；点击继续核对并写入笔记":"上次未完成；点击继续恢复";await save(t,"paused");}}).catch(e=>{ready=null;throw e;});return ready;},
   async start(entries){await api.init();await serial(async()=>{for(const entry of entries){const prior=api.latest(entry.id);if(prior&&!terminal(prior.state))continue;
    if(prior?.state==="failed"&&!api.canRetry(prior))throw Error("当前条件下不能重试，请按失败原因处理后重新添加。");
    const payload={input:clone(entry.input),created_at:new Date().toISOString(),attempt:(prior?.payload.attempt||0)+1,previous_job_id:prior?.id||null,outputs:[],failures:[],cursor:0,stage:"等待开始"};
@@ -162,14 +187,14 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
   async control(id,action){await api.init();requests.set(id,action==="stop"?"stopped":action==="pause"?"paused":null);notify();
    try{await serial(async()=>{let t=clone(current(id));if(terminal(t.state))return;
     if(action==="resume"){if(paused)throw Error("队列已全部暂停，请先点击“全部继续”。");if(t.state!=="paused")return;requests.delete(id);t.payload.stage="等待继续";await save(t,"queued");}
-    else if(action==="pause"||action==="stop"){t.payload.stage=action==="stop"?"已停止；已有成果保留":"已暂停";t=await save(t,action==="stop"?"stopped":"paused");requests.delete(id);await projection(clone(t));}
+    else if(action==="pause"||action==="stop"){if(processing.read)await processing.read({operation:"cancel",job_id:id});t.payload.stage=action==="stop"?"已停止；已有成果保留":"已暂停";t=await save(t,action==="stop"?"stopped":"paused");requests.delete(id);await projection(clone(t));}
    });}finally{requests.delete(id);notify();}pump();
   },
   async all(action){await api.init();const active=tasks.filter(x=>!terminal(x.state));for(const t of active)requests.set(t.id,action==="stop"?"stopped":action==="pause"?"paused":null);notify();
    await serial(async()=>{if(action!=="stop")accept(await processing.queue({operation:"pause",paused:action==="pause"}));
     for(const old of active){let t=clone(current(old.id));if(terminal(t.state))continue;requests.delete(t.id);
      if(action==="resume"){if(t.state==="paused")await save(t,"queued");}
-     else{t.payload.stage=action==="stop"?"已停止；已有成果保留":"已暂停";t=await save(t,action==="stop"?"stopped":"paused");await projection(clone(t));}
+     else{if(processing.read)await processing.read({operation:"cancel",job_id:t.id});t.payload.stage=action==="stop"?"已停止；已有成果保留":"已暂停";t=await save(t,action==="stop"?"stopped":"paused");await projection(clone(t));}
     }
    });pump();
   },
@@ -180,7 +205,7 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
     if(updates.length)plugin.setCollection(await processing.collection({operation:"complete",updates}));
   });},
   async forget(entry){await api.init();await serial(async()=>{const related=tasks.filter(x=>x.collection_id===entry.id);if(related.some(x=>!terminal(x.state)))throw Error("请先停止任务。");
-   for(const t of related)accept(await processing.queue({operation:"remove",id:t.id,expected_revision:t.revision}));
+   for(const t of related){if(processing.read)await processing.read({operation:"release",job_id:t.id});accept(await processing.queue({operation:"remove",id:t.id,expected_revision:t.revision}));}
    plugin.setCollection(await processing.collection({operation:"remove",ids:[entry.id]}));
   });},
   async open(relative){checked(relative);return openNote(relative);},

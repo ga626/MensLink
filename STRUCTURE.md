@@ -1,5 +1,7 @@
 # 工程结构
 
+后台读取增量：`CollectionReadContracts.cs` 与 `CollectionReadStore.cs` 保存已确认任务的有界后台请求、代次与暂存结果；`CatalogBackup.cs`/`BackupContracts.cs` 提供数据库一致快照、核对及新目录恢复。CLI进程只调用Core限定读取，Vault发布仍归插件API。见 [ADR 0010](docs/adr/0010-bounded-background-read.md)。
+
 统一来源增量：`CatalogContracts.cs` 与 `Catalog.Publications.cs` 将确认后的收集正文、生成路径映射和提炼来源接入同一 Catalog；`MemoryEvidence.cs` 在核心核对文件与原句，MemoryStore 在批准/列出时核对修订及有效性。见 [ADR 0009](docs/adr/0009-catalog-publication-memory-evidence.md)。
 
 本地提炼与记忆：integrations/obsidian/distillation.js 提取可定位原文与显式跨报告线索，复用提炼任务的逐条审阅与成果发布。MemoryContracts.cs、MemoryStore.cs 与 CLI memory 管理正式记忆及撤销；独立增建表，不自动迁移旧批准记录，不改变只读 MCP。见 [ADR 0008](docs/adr/0008-local-refinement-memory.md)。

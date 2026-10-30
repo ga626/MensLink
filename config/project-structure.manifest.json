@@ -424,6 +424,26 @@
     {
       "path": "docs/plans/implementation-route.md",
       "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CollectionReadContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/BackupContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CollectionReadStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CatalogBackup.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0010-bounded-background-read.md",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

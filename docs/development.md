@@ -71,3 +71,6 @@ PR CI 的 `repository` 审核公开文件与项目结构，`foundation` 在 Wind
 ## 官方依据与项目选择
 
 核对日期：2026-10-21。Obsidian 官方 [Build a plugin](https://docs.obsidian.md/Plugins/Getting%20started/Build%20a%20plugin) 说明从 Vault 插件目录加载与重载，要求目录与插件 ID 对应，明确要求不要在主库开发插件、应使用独立开发库。本项目按用户选择，在仓库编辑并经合成库测试后，将冻结开发候选装入实际库验收，禁止在真实库做破坏性测试；同一宿主进程不提供开发代码权限沙箱。[Submit your plugin](https://docs.obsidian.md/Plugins/Releasing/Submit%20your%20plugin) 规定公开插件版本格式、tag、Release 资产与社区审核流程。`menslink-dev`/`menslink` 双渠道是本项目选择，不是宿主自动提供的双渠道功能；正式提交时还须核实 ID 可用性。
+
+
+2026-10-30后台增量沿用本机开发安装：已确认的电脑资料可由按需CLI进程读取并暂存，做完即退，发布仍走Vault API。设置允许前台回退和数据库快照校验。首次新增暂存表前自动创建一致数据库快照；安装保留后台开关。不新增常驻服务、开机项、MCP注册或模型连接，完整恢复/同步仍未完成，见[ADR 0010](adr/0010-bounded-background-read.md)。

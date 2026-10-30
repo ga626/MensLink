@@ -160,6 +160,7 @@ def main():
             settings.update(libraryId=library, sources=previous.get("sources", []),
                             collectionPrefs=previous.get("collectionPrefs", {}),
                             prototypePreferences=previous.get("prototypePreferences", {}),
+                            collectionBackground=previous.get("collectionBackground", True),
                             refinementAuto=previous.get("refinementAuto", {}))
             if not args.scenario_provider:
                 settings["organizationProvider"] = previous.get("organizationProvider", "none")

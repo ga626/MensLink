@@ -83,6 +83,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     refinement:require("./refinement-host").createRefinementHost(plugin,{TFile,processing,checked,ensureFolder}),
     openNote,publish,queue,
     catalog:request=>processing.catalog(request),
+    backup:request=>processing.backup(request),
     changed:()=>plugin.notifyCollection?.(),
     collection:request=>processing.collection(request),
     async collectItems(items){

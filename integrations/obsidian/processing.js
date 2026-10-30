@@ -1,5 +1,5 @@
 "use strict";
-const {execFile}=require("node:child_process");
+const {execFile,spawn}=require("node:child_process");
 const path=require("node:path");
 const {PreviewReader}=require("./reader");
 
@@ -13,7 +13,7 @@ function createProcessing(plugin) {
     const config=plugin.config;
     return new Promise((resolve,reject)=>{
       cancelled=false;
-      const args=[operation,"--request","-"];if(["collection","refinement","collection-queue","memory","catalog"].includes(operation))args.push("--data-root",config.dataRoot);
+      const args=[operation,"--request","-"];if(["collection","refinement","collection-queue","collection-read","backup","memory","catalog"].includes(operation))args.push("--data-root",config.dataRoot);
       const running=execFile(path.join(config.candidateRoot,"cli/menslink.exe"),args,{
         windowsHide:true,encoding:"utf8",timeout:30000,maxBuffer:32*1024*1024,
         env:{...process.env,DOTNET_ROOT:config.runtimeRoot,DOTNET_ROOT_X64:config.runtimeRoot}
@@ -28,6 +28,18 @@ function createProcessing(plugin) {
     });
   }
   function enqueue(operation,payload){const next=tail.then(()=>run(operation,payload));tail=next.catch(()=>{});return next;}
-  return {catalog:payload=>enqueue("catalog",payload),prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),organization:payload=>enqueue("organization-proposal",payload),refinement:payload=>enqueue("refinement",payload),memory:payload=>enqueue("memory",payload),queue:payload=>enqueue("collection-queue",payload),cancel(){cancelled=true;child?.kill();}};
+  function wakeWorker(){
+    if(closed)throw Error("开发版已关闭，请重新打开。");
+    if(!validated)validated=new PreviewReader(plugin.config,plugin.app.vault.adapter.getBasePath(),plugin.app.vault.configDir);
+    const config=plugin.config,fs=require("node:fs");
+    // 独立于宿主生命周期，只处理数据库中已明确请求的读取；无常驻轮询或Vault写入。
+    const out=fs.openSync(path.join(config.dataRoot,"collection-worker.stdout.log"),"a"),err=fs.openSync(path.join(config.dataRoot,"collection-worker.stderr.log"),"a");
+    try{
+      const worker=spawn(path.join(config.candidateRoot,"cli/menslink.exe"),["collection-worker","--data-root",config.dataRoot],{
+        windowsHide:true,detached:true,stdio:["ignore",out,err],env:{...process.env,DOTNET_ROOT:config.runtimeRoot,DOTNET_ROOT_X64:config.runtimeRoot}});
+      worker.on("error",()=>{});worker.unref();
+    }finally{fs.closeSync(out);fs.closeSync(err);}
+  }
+  return {backup:payload=>enqueue("backup",payload),read:payload=>enqueue("collection-read",payload),wakeWorker,catalog:payload=>enqueue("catalog",payload),prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),organization:payload=>enqueue("organization-proposal",payload),refinement:payload=>enqueue("refinement",payload),memory:payload=>enqueue("memory",payload),queue:payload=>enqueue("collection-queue",payload),cancel(){cancelled=true;child?.kill();}};
 }
 module.exports={createProcessing};

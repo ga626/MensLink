@@ -114,3 +114,10 @@ CLI 新增本机 `catalog --data-root … --request -`，请求为 `CatalogReque
 Catalog事务增加 `source_publications` 表（source/revision、collection、origin、vault_root、note_path、note_sha256）。新正文、chunks、索引、发布映射同事务；文件写入以队列意图连接，失败可恢复。命中增加布尔 `is_current`，固定引用语法不变。来源键隔离Vault与collection；取消收集记录不自动撤销来源，撤销是独立确认动作。
 
 新提炼payload增加 `vault_root`、item及候选source的 `source_id/revision_id`，后端捕获来源文本不依赖客户端声称已索引。`memory approve` 核对来源当前/未撤销、修订raw hash、文件原文与Unicode quote、成果hash；`memory list` 返回派生 `validity=current/stale/legacy_unverified/revoked/expired`，不改写批准历史。旧条目缺少身份不自动晋升；`agent_allowed` 仍为false。新增API不等于管理配对、后台worker或完整派生图已实现。
+
+
+## 2026-10-30 有界后台与快照增量
+
+`collection-read --data-root … --request -`只接受`operation=request/status/cancel/release`和已有`job_id`，后台范围从已确认清单和任务共同核对，不接受路径。`collection-worker --data-root …`取得同库生命周期锁，处理已请求读取、持久化代次与暂存结果后退出；不写Vault/Catalog，不加入MCP。原件发布前再次复核，暂停取消旧代次，宿主重开后点击继续。设置可关闭后台并恢复前台模式。它不是全部队列的独立常驻调度，详见[ADR 0010](../adr/0010-bounded-background-read.md)。
+
+`backup --data-root … --request -`提供create/list/verify及restore-copy（id、target_root）。仅数据库一致快照；SHA和完整性核对；只恢复不存在的新目录，不激活、不覆盖当前库，所有活动任务暂停且暂存取消。原件、Vault、配置和账号不在覆盖内，完整普通用户恢复仍待完成。

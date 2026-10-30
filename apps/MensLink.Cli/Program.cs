@@ -22,10 +22,10 @@ try
     string Required(string key) => options.TryGetValue(key, out string? value) ? value : throw new ContractException("invalid_argument");
     string[] allowed = command switch
     {
-        "init" or "status" or "serve" => ["--data-root"],
+        "init" or "status" or "serve" or "collection-worker" => ["--data-root"],
         "preview" => ["--data-root", "--root", "--file"],
         "prepare-selection" or "verify-selection" or "organization-proposal" => ["--request"],
-        "collection" or "refinement" or "collection-queue" or "memory" or "catalog" => ["--data-root", "--request"],
+        "collection" or "refinement" or "collection-queue" or "collection-read" or "backup" or "memory" or "catalog" => ["--data-root", "--request"],
         "import" => ["--data-root", "--manifest", "--allow-agent"],
         "search" => ["--data-root", "--query", "--max-chars"],
         "fetch" => ["--data-root", "--source-id", "--revision-id", "--chunk-id", "--max-chars"],
@@ -33,7 +33,7 @@ try
         _ => throw new ContractException("invalid_argument")
     };
     if (options.Keys.Any(key => !allowed.Contains(key))) throw new ContractException("invalid_argument");
-    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement" or "collection-queue" or "memory" or "catalog")
+    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement" or "collection-queue" or "collection-read" or "backup" or "memory" or "catalog")
     {
         // 请求只走 stdin，不在命令行或临时文件留下私人路径与正文。
         if (Required("--request") != "-") throw new ContractException("invalid_argument");
@@ -45,6 +45,8 @@ try
         string json = new(request, 0, count);
         if (command == "collection") Console.WriteLine(Wire.Serialize(new CollectionStore(Required("--data-root")).Execute(Wire.Parse<CollectionRequest>(json))));
         else if (command == "collection-queue") Console.WriteLine(Wire.Serialize(new CollectionQueueStore(Required("--data-root")).Execute(Wire.Parse<CollectionQueueRequest>(json))));
+        else if (command == "collection-read") Console.WriteLine(Wire.Serialize(new CollectionReadStore(Required("--data-root")).Execute(Wire.Parse<CollectionReadRequest>(json))));
+        else if (command == "backup") Console.WriteLine(Wire.Serialize(new CatalogBackup(Required("--data-root")).Execute(Wire.Parse<BackupRequest>(json))));
         else if (command == "refinement") Console.WriteLine(Wire.Serialize(new RefinementStore(Required("--data-root")).Execute(Wire.Parse<RefinementRequest>(json))));
         else if (command == "catalog") Console.WriteLine(Wire.Serialize(new Catalog(Required("--data-root")).Manage(Wire.Parse<CatalogRequest>(json))));
         else if (command == "memory") Console.WriteLine(Wire.Serialize(new MemoryStore(Required("--data-root")).Execute(Wire.Parse<MemoryRequest>(json))));
@@ -62,6 +64,9 @@ try
             var preview = Wire.Parse<ImportPreview>(File.ReadAllText(Required("--manifest"), System.Text.Encoding.UTF8));
             Console.WriteLine(Wire.Serialize(catalog.Import(preview, options.ContainsKey("--allow-agent")))); break;
         case "withdraw": catalog.Withdraw(Required("--source-id")); Console.WriteLine("{\"withdrawn\":true}"); break;
+        case "collection-worker":
+            Console.WriteLine(Wire.Serialize(new { prepared_jobs = new CollectionReadStore(Required("--data-root")).Drain(), vault_writes = 0 }));
+            break;
         case "serve":
             using (var cancellation = new CancellationTokenSource())
             {
