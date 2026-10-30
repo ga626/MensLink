@@ -1,5 +1,7 @@
 # MensLink
 
+2026-10-30开发版已接入有界后台读取与数据库快照核验/新副本恢复；当前安装及未验项见[状态页](project_status/current.md)。后台不写Vault，重开后继续时才复核发布；数据库快照不包含原件和Vault笔记。
+
 2026-10-28 开发增量开始贯通收集正文、Catalog修订、搜索与提炼/正式记忆证据。现状与未完成阶段见[执行台账](docs/plans/implementation-route.md)和[当前状态](project_status/current.md)；开发实现不等于已安装或正式发布。
 
 为人和 Agent 提供有来源、版本和定位的本地知识。产品以 Obsidian 为主界面，以 Codex 为首个 Agent 接入方；用户先自行安装两个宿主，MensLink 不捆绑宿主。
