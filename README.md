@@ -1,5 +1,7 @@
 # MensLink
 
+2026-10-30开发版新增单文件原件移动后的预览与确认关联，保持来源身份和历史引用；已安装并在实际Obsidian用合成原件验过。入口是“外部输入→展开任务详情→重新关联原件”，范围和恢复限制见[操作说明](docs/user/frontend-prototype.md)与[状态页](project_status/current.md)。完整备份/恢复切换仍待完成。
+
 2026-10-30开发版已接入有界后台读取与数据库快照核验/新副本恢复；当前安装及未验项见[状态页](project_status/current.md)。后台不写Vault，重开后继续时才复核发布；数据库快照不包含原件和Vault笔记。
 
 2026-10-28 开发增量开始贯通收集正文、Catalog修订、搜索与提炼/正式记忆证据。现状与未完成阶段见[执行台账](docs/plans/implementation-route.md)和[当前状态](project_status/current.md)；开发实现不等于已安装或正式发布。
