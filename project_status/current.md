@@ -1,4 +1,14 @@
-# 2026-12-09 平台收藏本地路径（开发候选已安装）
+# 2026-12-09 小红书浏览器同步试点（开发候选已安装）
+
+右侧“收集资料 → 平台收藏”新增单轮接收。候选内的 Chrome/Edge 扩展在已获准的本人收藏页做有限观察，经本机配对送入现有 CLI、SQLite 和 Vault API。标题、可见配文、缺文和待写卡分别记录。见[操作说明](../docs/user/platform-favorites.md)和[同步合同](../docs/adr/0013-browser-favorite-sync.md)。
+
+安装源码 `7df67e3d0df889be8032e79b05a269bc7d558ca6`，候选 manifest SHA256 `33fbc88b62a653c264e190a90449f323d0f3f646d4bb41dafe208f382b94c868`。安装器核验冻结候选和插件文件摘要，在原 Vault 更新并打开开发版。SQLite 一致备份保留旧数据根，19 条收集、13 条队列、16 个提炼任务、4 条记忆的对象摘要和原草稿保留。真实工作台可开启、停止接收，未配对请求返回 HTTP 403。此次宿主验证未创建同步运行；首次探针的 renderer fetch 被跨源约束拦截，改用 Node HTTP 读取实际响应。
+
+构建零警告零错误，Core 29/29、MCP SDK 只读检查通过。同一候选 CLI 的 66 个 Node 用例与冻结源码结构检查通过。隔离 Chromium 用合成平台页面做两轮，第一轮 3 条、2 条有配文，第二轮 4 条、全部取得配文；旧来源身份、路径和人工批注保留。测试预先授予站点权限，浏览器首次权限弹窗尚未实测。安装和宿主回执在本机 `local/dev-installs/20261210-001308-90a654/receipt.json`、`local/favorites-20261209/sync-installed.json`；候选测试在 `local/favorite-sync-20261209/`。全工作目录结构扫描另发现未跟踪研究报告中 5 个本机绝对链接，报告未进入候选。
+
+真实账号同步待平台读取许可、本人确认范围及两轮现场验证。公开 [OAuth 权限](https://openaccount.xiaohongshu.com/docs/scope) 只列基本资料，[官方 FAQ](https://openaccount.xiaohongshu.com/docs/faq) 提供对接反馈路径。试点每轮从列表顶部观察最多 30 个不同 ID，深分页续跑、专辑、旧卡迁入、B 站、媒体层和完整恢复仍待做。没有访问账号收藏，未推送、建 PR 或发布。下文为此前交付。
+
+# 2026-12-09 平台收藏本地路径（历史安装）
 
 小红书TSV已接通预览/确认、稳定ID去重更新、标题/配文分层、Catalog检索与Vault来源卡、人改保护、取消后续写卡和断点续写。入口保留右侧“收集资料→平台收藏”和中栏“外部输入→平台收藏”；原收集与提炼工作台保留。无新增依赖、模型或平台账号连接。操作见[平台收藏](../docs/user/platform-favorites.md)，结构/兼容与回退见[ADR 0012](../docs/adr/0012-local-favorite-import.md)。
 
