@@ -159,6 +159,7 @@ def main():
                 raise ValueError("Preserved library identity mismatch")
             settings.update(libraryId=library, sources=previous.get("sources", []),
                             collectionPrefs=previous.get("collectionPrefs", {}),
+                            favoriteAccount=previous.get("favoriteAccount", "本人"),
                             prototypePreferences=previous.get("prototypePreferences", {}),
                             collectionBackground=previous.get("collectionBackground", True),
                             refinementAuto=previous.get("refinementAuto", {}))
