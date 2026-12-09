@@ -85,6 +85,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     refinement:require("./refinement-host").createRefinementHost(plugin,{TFile,processing,checked,ensureFolder}),
     openNote,publish,queue,
     favorites,
+    sync:require("./favorite-sync").createSyncHost(plugin,{processing,favorites}),
     catalog:request=>processing.catalog(request),
     backup:request=>processing.backup(request),
     async previewRelink(entry,newPath){return (await processing.relink({operation:"preview",collection_id:entry.id,expected_revision:entry.revision,new_path:newPath,vault_root:vault.adapter.getBasePath()})).plan;},

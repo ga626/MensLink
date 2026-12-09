@@ -500,6 +500,30 @@
     {
       "path": "tests/obsidian/favorites-ui.test.js",
       "kind": "file"
+    },
+    {
+      "path": "integrations/browser",
+      "kind": "directory"
+    },
+    {
+      "path": "integrations/browser/manifest.json",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/favorite-sync.js",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/FavoriteSync.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.FavoriteSync.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0013-browser-favorite-sync.md",
+      "kind": "file"
     }
   ],
   "inherited_documents": [
@@ -523,7 +547,7 @@
     "完整Obsidian管理插件",
     "PDF/网页解析",
     "持久任务",
-    "平台账号在线同步",
+    "平台正式授权与在线同步验收",
     "安装器"
   ]
 }

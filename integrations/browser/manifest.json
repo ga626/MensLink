@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "MensLink 收藏同步 · 开发版",
+  "version": "0.1.0",
+  "description": "在本人明确操作后，将当前小红书收藏页的标题和可见配文保存到本机 MensLink。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoUhIkv98oi+P6L9DoUmCU9M9kVwFbIZFFOOIhwXLRSR42cSfEKr6vkodTnbsZMuv6FbaQAgWxF6FN2DbJfJ7EMwcXic6nKPu2oiFfgPpRs0Cp3aG1BEK+PT+fcHrBzvRhIif+9Zcpmgx2eJ04y0fxwt80swLkV2kpgtje/ukc/633TIuOl1J5INXZu+2LeuKmpMiCUCI79eycy4meSM50WaPXds4U3eWPggjfh4N0uhcT5kSRFFLbPQ9PdJSVTOu1WKdyVrXBQtv2/Ldy7z2fyF97HgzgYse8S4Iv/gs134Sq8taaWoOmcf0MAhL9F1DG2SJW0qiv1iC6SwbwcpJnQIDAQAB",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://www.xiaohongshu.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "同步当前收藏页到 MensLink"
+  }
+}

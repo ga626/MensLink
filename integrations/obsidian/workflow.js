@@ -18,7 +18,7 @@ function renderSettings(container,plugin){
   plugin.RefinementUI.renderSettings(container,plugin);
   n=section("AI 模型");e(n,"p","mlf-muted",plugin.config?.organizationProvider==="scenario"?"尚未接入模型。当前开发版仅为内容匹配的场景资料提供预置响应，不发送网络请求，不处理其他资料。":"尚未接入模型。可使用本地原文整理；模型语义分类和推理尚未提供。");
   n=section("Codex 只读接入");e(n,"p","","未接入。后续需单独授权 search / fetch / status。");
-  n=section("收藏来源与同步");e(n,"p","","小红书支持本地收藏清单导入、去重与更新，入口在右侧“收集资料 → 平台收藏”。平台账号与在线同步尚未接入。");
+  n=section("收藏来源与同步");e(n,"p","","在右侧“收集资料 → 平台收藏”开启小红书浏览器同步试点，或导入已有收藏清单。");
   n=section("隐私与维护");e(n,"p","","仅读取你明确选择的资料，不自动扫描其他内容。原件保持原位。");
   e(n,"p","mlf-muted","数据库快照包含来源修订、任务和记忆；原件、Vault 笔记与设置需要另行备份。当前支持校验和恢复到新的本地副本，尚无切换当前库的界面。");
   const status=e(n,"p","mlf-muted");status.setAttribute("role","status");

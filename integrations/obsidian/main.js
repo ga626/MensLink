@@ -47,7 +47,7 @@ module.exports = class MensLinkPreview extends Plugin {
     delete nodeRequire.cache[nodeRequire.resolve(flowPath)];
     this.Flow=nodeRequire(flowPath);
     const organizationPath=require("node:path").join(pluginRoot,"organization.js");delete nodeRequire.cache[nodeRequire.resolve(organizationPath)];this.Organization=nodeRequire(organizationPath);
-    for(const name of ["favorites.js","favorites-legacy.js","distillation.js","refinement-host.js","refinement.js","collection-queue.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
+    for(const name of ["favorite-sync.js","favorites.js","favorites-legacy.js","distillation.js","refinement-host.js","refinement.js","collection-queue.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
     this.FavoritesUI=nodeRequire(require("node:path").join(pluginRoot,"favorites.js"));
     this.RefinementUI=nodeRequire(require("node:path").join(pluginRoot,"refinement.js"));
     this.organizationAction="classify";this.organizationReview=null;this.aiBusy=false;this.organizationError="";

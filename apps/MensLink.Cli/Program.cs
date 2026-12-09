@@ -25,7 +25,7 @@ try
         "init" or "status" or "serve" or "collection-worker" => ["--data-root"],
         "preview" => ["--data-root", "--root", "--file"],
         "prepare-selection" or "verify-selection" or "organization-proposal" => ["--request"],
-        "collection" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "backup" or "memory" or "catalog" => ["--data-root", "--request"],
+        "collection" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "favorite-sync" or "backup" or "memory" or "catalog" => ["--data-root", "--request"],
         "import" => ["--data-root", "--manifest", "--allow-agent"],
         "search" => ["--data-root", "--query", "--max-chars"],
         "fetch" => ["--data-root", "--source-id", "--revision-id", "--chunk-id", "--max-chars"],
@@ -33,20 +33,22 @@ try
         _ => throw new ContractException("invalid_argument")
     };
     if (options.Keys.Any(key => !allowed.Contains(key))) throw new ContractException("invalid_argument");
-    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "backup" or "memory" or "catalog")
+    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "favorite-sync" or "backup" or "memory" or "catalog")
     {
         // 请求只走 stdin，不在命令行或临时文件留下私人路径与正文。
         if (Required("--request") != "-") throw new ContractException("invalid_argument");
-        int requestLimit = command is "collection" or "organization-proposal" or "refinement" or "collection-queue" or "memory" or "catalog" ? 6 * 1024 * 1024 : 128 * 1024;
+        int requestLimit = command == "favorite-sync" ? FavoriteSyncRules.MaxRequestBytes : command is "collection" or "organization-proposal" or "refinement" or "collection-queue" or "memory" or "catalog" ? 6 * 1024 * 1024 : 128 * 1024;
         var request = new char[requestLimit + 1];
         int count = 0, read;
         while (count < request.Length && (read = Console.In.Read(request, count, request.Length - count)) > 0) count += read;
         if (count > requestLimit) throw new ContractException("invalid_argument");
         string json = new(request, 0, count);
+        if (command == "favorite-sync" && System.Text.Encoding.UTF8.GetByteCount(json) > FavoriteSyncRules.MaxRequestBytes) throw new ContractException("favorite_sync_batch_limit");
         if (command == "collection") Console.WriteLine(Wire.Serialize(new CollectionStore(Required("--data-root")).Execute(Wire.Parse<CollectionRequest>(json))));
         else if (command == "collection-queue") Console.WriteLine(Wire.Serialize(new CollectionQueueStore(Required("--data-root")).Execute(Wire.Parse<CollectionQueueRequest>(json))));
         else if (command == "collection-read") Console.WriteLine(Wire.Serialize(new CollectionReadStore(Required("--data-root")).Execute(Wire.Parse<CollectionReadRequest>(json))));
         else if (command == "collection-relink") Console.WriteLine(Wire.Serialize(new CollectionRelinkStore(Required("--data-root")).Execute(Wire.Parse<CollectionRelinkRequest>(json))));
+        else if (command == "favorite-sync") Console.WriteLine(Wire.Serialize(new Catalog(Required("--data-root")).FavoriteSync(Wire.Parse<FavoriteSyncRequest>(json))));
         else if (command == "favorites") Console.WriteLine(Wire.Serialize(new Catalog(Required("--data-root")).Favorites(Wire.Parse<FavoriteRequest>(json))));
         else if (command == "backup") Console.WriteLine(Wire.Serialize(new CatalogBackup(Required("--data-root")).Execute(Wire.Parse<BackupRequest>(json))));
         else if (command == "refinement") Console.WriteLine(Wire.Serialize(new RefinementStore(Required("--data-root")).Execute(Wire.Parse<RefinementRequest>(json))));

@@ -59,6 +59,10 @@ public sealed partial class Catalog
             migration.Commit();
         }
         using var tx = c.BeginTransaction();
+        if (request.Operation is "preview" or "commit" &&
+            Scalar(c,tx,"SELECT name FROM sqlite_master WHERE name='favorite_sync_runs'") != null &&
+            Scalar(c,tx,"SELECT id FROM favorite_sync_runs WHERE scope=$scope LIMIT 1",("$scope",scope)) != null)
+            throw new ContractException("favorite_sync_scope_reserved");
         var current = FavoriteCards(c,tx,scope);
         if(request.Operation=="list") return new { cards=current };
         if(request.Operation is "ack" or "check")
@@ -92,15 +96,10 @@ public sealed partial class Catalog
         foreach(var group in sheet.Rows.GroupBy(x=>x.Id))
         {
             var row=group.First();var prior=current.SingleOrDefault(x=>x.Id==row.Id);
-            string body=row.Body.Length>0?row.Body:prior?.Body??"";
-            string category=row.Category.Length>0?row.Category:prior?.Category??"";
-            string[] albums=(prior?.Albums??[]).Concat(group.Select(x=>x.Album).Where(x=>x.Length>0)).Distinct().Order(StringComparer.Ordinal).ToArray();
-            string coverage=body.Length>0?"native_text_partial":"title_only";
-            string version=FavoriteHash(Wire.Serialize(new {row.Id,row.Title,row.Url,body,category,albums}));
+            var card=ProposeFavoriteCard(row,group.Select(x=>x.Album),prior,scope);
+            string body=card.Body, coverage=card.Coverage, version=card.CardVersion;
             if(prior!=null&&Scalar(c,tx,"SELECT withdrawn FROM sources WHERE id=$id",("$id",prior.SourceId))=="1") errors.Add($"{row.Title} 的检索已撤销，不能通过再次导入恢复。");
             if(prior?.Pending==true&&prior.CardVersion!=version) errors.Add($"{row.Title} 上一次写卡尚未完成，请先在平台收藏中继续写入。");
-            var card=new FavoriteCard(row.Id,row.Title,row.Url,body,albums,category,prior?.NotePath??$"MensLink/收藏/小红书/{scope}/xhs-{row.Id}.md",
-                version,prior?.PreviousVersion,prior==null||prior.CardVersion!=version||prior.Pending,coverage,prior?.SourceId??"",prior?.RevisionId??"");
             proposed.Add(card);
             actions.Add(new {id=row.Id,title=row.Title,body=card.Body,albums=card.Albums,category=card.Category,note_path=card.NotePath,action=prior==null?"新增":prior.CardVersion==version?"已存在":body!=prior.Body?"补充或更新文字":"更新资料",coverage});
         }
@@ -119,23 +118,52 @@ public sealed partial class Catalog
             tx.Commit();return new {token,rows=actions,duplicates=sheet.Duplicates,errors};
         }
         if(errors.Count>0)throw new ContractException("favorite_conflict");
-        var output=new List<FavoriteCard>();
-        foreach(var card in proposed)
-        {
-            string text=card.Title+(card.Body.Length==0?"":"\n\n"+card.Body), digest=FavoriteHash(text);
-            var snapshot=new TextSnapshot(text,digest,digest);
-            string uri=$"menslink-favorite:xiaohongshu/{scope}/{card.Id}";
-            var saved=SaveSnapshot(c,tx,snapshot,uri,card.Title,false);
-            string source=(string)saved["source_id"]!, revision=(string)saved["revision_id"]!;
-            Run(c,tx,"UPDATE sources SET title=$title WHERE id=$id",("$title",card.Title),("$id",source));
-            Run(c,tx,"INSERT OR IGNORE INTO favorite_evidence VALUES($revision,$kind,$coverage)",("$revision",revision),("$kind",card.Body.Length==0?"title_metadata":"imported_native_text"),("$coverage",card.Coverage));
-            var updated=card with {SourceId=source,RevisionId=revision};
-            SaveFavoriteCard(c,tx,scope,updated);output.Add(updated);
-        }
+        var output=PersistFavoriteCards(c,tx,scope,proposed,"imported_native_text");
         Run(c,tx,"DELETE FROM favorite_previews WHERE scope=$scope",("$scope",scope));
         tx.Commit();return new {cards=output};
     }
 
+    private static FavoriteCard ProposeFavoriteCard(FavoriteRow row, IEnumerable<string> incomingAlbums,
+        FavoriteCard? prior, string scope, bool preserveBody = false)
+    {
+        string body = row.Body.Length > 0 ? row.Body : prior?.Body ?? "";
+        // 在线观察可能只有列表摘要；只有确实扩展旧文时才替换已有配文。
+        if (preserveBody && prior?.Body.Length > 0 && !body.Contains(prior.Body, StringComparison.Ordinal)) body = prior.Body;
+        string category = row.Category.Length > 0 ? row.Category : prior?.Category ?? "";
+        string[] albums = (prior?.Albums ?? []).Concat(incomingAlbums.Where(x => x.Length > 0)).Distinct().Order(StringComparer.Ordinal).ToArray();
+        string coverage = body.Length > 0 ? "native_text_partial" : "title_only";
+        string version = FavoriteHash(Wire.Serialize(new {row.Id,row.Title,row.Url,body,category,albums}));
+        return new FavoriteCard(row.Id,row.Title,row.Url,body,albums,category,
+            prior?.NotePath ?? $"MensLink/收藏/小红书/{scope}/xhs-{row.Id}.md",version,prior?.PreviousVersion,
+            prior == null || prior.CardVersion != version || prior.Pending,coverage,prior?.SourceId ?? "",prior?.RevisionId ?? "");
+    }
+
+    private static void ValidateFavoriteCapacity(List<FavoriteCard> current, List<FavoriteCard> proposed)
+    {
+        var merged = current.Where(x => proposed.All(y => y.Id != x.Id)).Concat(proposed).ToArray();
+        if (merged.Length > 5000 || Encoding.UTF8.GetByteCount(Wire.Serialize(merged)) > 12 * 1024 * 1024)
+            throw new ContractException("favorite_sync_storage_limit");
+    }
+
+    private static List<FavoriteCard> PersistFavoriteCards(SqliteConnection c, SqliteTransaction tx, string scope,
+        IEnumerable<FavoriteCard> proposed, string bodyKind)
+    {
+        var output = new List<FavoriteCard>();
+        foreach (var card in proposed)
+        {
+            string text = card.Title + (card.Body.Length == 0 ? "" : "\n\n" + card.Body), digest = FavoriteHash(text);
+            var saved = SaveSnapshot(c,tx,new TextSnapshot(text,digest,digest),
+                $"menslink-favorite:xiaohongshu/{scope}/{card.Id}",card.Title,false);
+            string source = (string)saved["source_id"]!, revision = (string)saved["revision_id"]!;
+            Run(c,tx,"UPDATE sources SET title=$title WHERE id=$id",("$title",card.Title),("$id",source));
+            Run(c,tx,"INSERT OR IGNORE INTO favorite_evidence VALUES($revision,$kind,$coverage)",
+                ("$revision",revision),("$kind",card.Body.Length == 0 ? "title_metadata" : bodyKind),("$coverage",card.Coverage));
+            var updated = card with {SourceId=source,RevisionId=revision};
+            SaveFavoriteCard(c,tx,scope,updated);
+            output.Add(updated);
+        }
+        return output;
+    }
     private static void SaveFavoriteCard(SqliteConnection c,SqliteTransaction tx,string scope,FavoriteCard card) =>
         Run(c,tx,"INSERT INTO favorite_cards VALUES($scope,$id,$payload) ON CONFLICT(scope,id) DO UPDATE SET payload=excluded.payload",
             ("$scope",scope),("$id",card.Id),("$payload",Wire.Serialize(card)));

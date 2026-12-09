@@ -113,6 +113,10 @@ function mount(container,plugin,setIcon){
   return raw.replace(/^---\r?\nmenslink_kind: collected_text\r?\nsource_origin: [^\r\n]*\r?\n(?:source_raw_sha256: [0-9a-f]{64}\r?\n)?agent_allowed: false\r?\n---(?:\r?\n|$)/,"").trimStart();
  }
  function renderSearch(parent){
+  const coverage=hit=>hit.coverage==="title_only"?"仅标题 · 未取得正文":({
+   imported_native_text:"导入配文 · 未核验图片或视频",
+   browser_visible_text:"浏览器可见配文 · 未核验图片或视频"
+  }[hit.text_kind]);
   const state=ui.catalog||(ui.catalog={query:"",hits:[],hit:null,error:"",busy:false});
   el(parent,"h2","","搜索已入库正文");el(parent,"p","mlc-muted","本地字面检索，不调用 AI。搜索当前版本；固定引用保留原版本，撤销后不可取回。历史收集记录不会自动扫描，需显式重新核验并索引。");
   const form=el(parent,"form","mlc-controls"),input=el(form,"input","mlc-search");input.type="search";input.value=state.query;input.placeholder="输入正文关键词，或粘贴 menslink: 固定引用";input.setAttribute("aria-label","搜索已入库正文");input.dataset.focus="catalog-query";
@@ -126,8 +130,8 @@ function mount(container,plugin,setIcon){
   if(state.error){const n=el(parent,"p","mlf-error",state.error);n.setAttribute("role","alert");}
   if(state.searched&&!state.hits.length)el(parent,"p","mlc-muted","没有匹配的已入库正文。可换短词；“已整理”旧记录未必已加入检索库。");
   if(state.truncated)el(parent,"p","mlc-muted","结果已截断，请缩小关键词范围。");
-  for(const hit of state.hits){const row=el(parent,"article","mlr-memory");el(row,"h3","",hit.title);if(hit.coverage==="title_only"||hit.text_kind==="imported_native_text")el(row,"p","mlc-muted",hit.coverage==="title_only"?"仅标题 · 未取得正文":"导入配文 · 未核验图片或视频");el(row,"div","mlc-excerpt",readableExcerpt(hit)||"本片段只有收集属性，展开完整证据查看。");button(row,"查看固定版本证据",null,()=>run(async()=>{const r=await plugin.Host.catalog({operation:"fetch",source_id:hit.source_id,revision_id:hit.revision_id,chunk_id:hit.chunk_id});if(r.error)throw Error(r.error);state.hit=r.hit;}),state.busy);}
-  if(state.hit){const hit=state.hit,box=el(parent,"section","mlr-preflight");el(box,"h3","",hit.is_current?"当前版本证据":"历史版本证据 · 内容未替换");el(box,"p","mlc-muted",hit.title);if(hit.coverage==="title_only"||hit.text_kind==="imported_native_text")el(box,"p","mlc-muted",hit.coverage==="title_only"?"仅标题 · 未取得正文":"导入配文 · 未核验图片或视频");const readable=readableExcerpt(hit);el(box,"div","mlc-excerpt",readable||"本片段只有收集属性。");
+  for(const hit of state.hits){const row=el(parent,"article","mlr-memory");el(row,"h3","",hit.title);if(coverage(hit))el(row,"p","mlc-muted",coverage(hit));el(row,"div","mlc-excerpt",readableExcerpt(hit)||"本片段只有收集属性，展开完整证据查看。");button(row,"查看固定版本证据",null,()=>run(async()=>{const r=await plugin.Host.catalog({operation:"fetch",source_id:hit.source_id,revision_id:hit.revision_id,chunk_id:hit.chunk_id});if(r.error)throw Error(r.error);state.hit=r.hit;}),state.busy);}
+  if(state.hit){const hit=state.hit,box=el(parent,"section","mlr-preflight");el(box,"h3","",hit.is_current?"当前版本证据":"历史版本证据 · 内容未替换");el(box,"p","mlc-muted",hit.title);if(coverage(hit))el(box,"p","mlc-muted",coverage(hit));const readable=readableExcerpt(hit);el(box,"div","mlc-excerpt",readable||"本片段只有收集属性。");
    const original=el(box,"details","mlc-evidence");el(original,"summary","","完整原文与版本信息");el(original,"p","mlc-muted","第 "+hit.locator.line_start+"–"+hit.locator.line_end+" 行 · 字符 "+hit.locator.start_char+"–"+hit.locator.end_char);el(original,"pre","mlc-log",hit.excerpt);el(original,"p","mlc-wrap",hit.citation);
    if(readable!==hit.excerpt)el(box,"p","mlc-muted","收集属性已折叠；复制固定引用仍包含完整原文片段。");
    button(box,"重新核对引用",null,()=>run(async()=>{const r=await plugin.Host.catalog({operation:"fetch",source_id:hit.source_id,revision_id:hit.revision_id,chunk_id:hit.chunk_id});if(r.error){state.hit=null;throw Error(r.error);}state.hit=r.hit;}),state.busy);

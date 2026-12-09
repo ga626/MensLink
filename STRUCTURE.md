@@ -1,5 +1,7 @@
 # 工程结构
 
+浏览器同步试点：`integrations/browser` 保存 Chrome/Edge 扩展，`integrations/obsidian/favorite-sync.js` 提供临时回环接收，`FavoriteSync.cs` 和 `Catalog.FavoriteSync.cs` 管理运行及批次。见[同步合同](docs/adr/0013-browser-favorite-sync.md)。
+
 收藏清单增量：`FavoriteSheet.cs` 校验严格 UTF-8 TSV、字段与稳定笔记 ID；`Catalog.Favorites.cs` 在 `favorite_cards` / `favorite_previews` / `favorite_evidence` 保存范围、预览、待写状态及文字覆盖，复用 Catalog 修订与检索。`favorites.js` 经 CLI 预览确认并通过 Vault API 写卡、核对与 ACK，`favorites-legacy.js` 只在明确选择的旧目录按文件名匹配阻断。标题/配文先事务入库，再生成保留人工尾注的卡片；不套用普通文件队列，不连接平台账号。见 [ADR 0012](docs/adr/0012-local-favorite-import.md)与[操作说明](docs/user/platform-favorites.md)。
 
 原件位置增量：`CollectionRelinkContracts.cs` / `CollectionRelinkStore.cs` 经CLI管理入口实现单文件预览、字节核对和位置确认，保留首次路径锚点、来源修订与历史任务；中栏详情复用既有表单。见 [ADR 0011](docs/adr/0011-confirmed-source-relink.md)。

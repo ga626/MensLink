@@ -67,6 +67,7 @@ def main():
     run("restore", [sdk, "restore", project, "--locked-mode", "--source", ROOT / "local/nuget", "-p:NuGetAudit=false"])
     run("publish", [sdk, "publish", project, "-c", "Release", "--no-restore", "--self-contained", "false", "-o", cli])
     shutil.copytree(source / "integrations/obsidian", candidate / "plugin")
+    shutil.copytree(source / "integrations/browser", candidate / "browser")
     shutil.copytree(source / "tests/fixtures/workbench", candidate / "fixtures")
     shutil.copytree(source / "tests/fixtures/scenarios", candidate / "fixtures/scenarios")
     shutil.copytree(source / "tests/fixtures/favorites", candidate / "fixtures/favorites")

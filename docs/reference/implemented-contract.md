@@ -195,3 +195,5 @@ Catalog事务增加 `source_publications` 表（source/revision、collection、o
 撤销沿用 `withdraw`/`catalog withdraw`，搜索和历史 fetch 都过滤已撤销来源，同时提高策略代际；再导入、check、ACK 均不能恢复。列表派生 `withdrawn=true`，插件跳过该卡，已有 Markdown 和人工笔记保留。单次 Vault 写入与撤销无法原子锁定：若撤销发生在 check 后，卡片可能已写出，ACK 会拒绝；不把撤销解释为删除本地文件。完整旧库回退必须配套旧程序、安装前数据库副本及 Vault 副本，并另行核对新增数据/撤销。
 
 旧卡检查由插件在预览和确认时执行，只扫描用户指定的库内相对目录，按 `xhs-{24位ID}.md` 文件名匹配；不读正文、不全库搜索。隐藏目录、库根、MensLink 工作目录与链接不接受，最多枚举 20000 项；匹配本批任意 ID 即阻断整批确认，不迁移、覆盖或自动认领。未选择目录不证明旧卡不存在。
+
+开发版浏览器同步使用独立的 `favorite-sync` 管理命令接收观察批次，复用上面的卡片、修订和写卡 ACK。协议、迁移、限制和回退见[浏览器同步试点](../adr/0013-browser-favorite-sync.md)。

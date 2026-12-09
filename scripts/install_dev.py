@@ -136,7 +136,7 @@ def main():
     legacy_review = None
     try:
         if was_enabled:
-            active = evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];return JSON.stringify({busy:!!p?.Host?.favorites?.busy||!!p?.prototypeState?.busy||!!p?.organizing||!!p?.collectionReview||!!p?.organizationReview?.saving||!!p?.aiBusy||!!p?.Refinement?.tasks.some(t=>t.state==='running')||!!p?.CollectionQueue?.tasks.some(t=>t.state==='running'),legacyReview:!!p?.organizationReview})})()")
+            active = evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];return JSON.stringify({busy:!!p?.Host?.favorites?.busy||!!p?.Host?.sync?.state.active||!!p?.prototypeState?.busy||!!p?.organizing||!!p?.collectionReview||!!p?.organizationReview?.saving||!!p?.aiBusy||!!p?.Refinement?.tasks.some(t=>t.state==='running')||!!p?.CollectionQueue?.tasks.some(t=>t.state==='running'),legacyReview:!!p?.organizationReview})})()")
             if active["busy"]:
                 raise RuntimeError("Finish or cancel the active import before installing")
             if active.get("legacyReview"):
@@ -160,6 +160,8 @@ def main():
             settings.update(libraryId=library, sources=previous.get("sources", []),
                             collectionPrefs=previous.get("collectionPrefs", {}),
                             favoriteAccount=previous.get("favoriteAccount", "本人"),
+                            favoriteImportAccount=previous.get("favoriteImportAccount"),
+                            favoriteSyncLast=previous.get("favoriteSyncLast"),
                             prototypePreferences=previous.get("prototypePreferences", {}),
                             collectionBackground=previous.get("collectionBackground", True),
                             refinementAuto=previous.get("refinementAuto", {}))

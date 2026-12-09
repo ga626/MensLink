@@ -35,6 +35,7 @@ function createFavoritesHost(plugin,{TFile,processing,checked,ensureFolder,openN
     await api("check",{id:card.id,card_version:card.card_version},account);
     if(stopped)break;
     checked(card.note_path);await ensureFolder(card.note_path.slice(0,card.note_path.lastIndexOf("/")));
+    if(stopped)break;
     const file=vault.getAbstractFileByPath(card.note_path);
     if(file){if(!(file instanceof TFile))throw Error("目标位置被目录占用。");const before=await vault.read(file);if(mergeCard(before,card)!==before)await vault.process(file,text=>mergeCard(text,card));}
     else {if(card.previous_version)throw Error("原来源卡已移动或删除，请恢复原位置后继续；已停止重复建卡。");await vault.create(card.note_path,mergeCard(null,card));}
@@ -54,6 +55,7 @@ function createFavoritesHost(plugin,{TFile,processing,checked,ensureFolder,openN
    if(legacy.matches.length)throw Error("所选目录存在同 ID 的历史来源卡。请先核对旧卡；本版保留旧卡并停止重复建立。");
    busy=true;stopped=false;try{const result=await api("commit",{path,token:plan.token},account);return await project(result.cards,account);}finally{busy=false;}
   },
+  async receive(cards,account){if(busy)throw Error("收藏写入正在进行。");busy=true;stopped=false;try{return await project(cards,account);}finally{busy=false;}},
   async list(account){return (await api("list",{},account)).cards;},
   async retry(account){if(busy)throw Error("收藏写入正在进行。");busy=true;stopped=false;try{return await project((await api("list",{},account)).cards,account);}finally{busy=false;}},
   async open(card){checked(card.note_path);return openNote(card.note_path);},
@@ -68,10 +70,11 @@ function ui(parent){const doc=parent.ownerDocument;return {
  field(p,label,value,change,disabled){const l=this.e(p,"label",undefined,"mla-field");this.e(l,"span",label);const n=this.e(l,"input");n.value=value||"";n.disabled=disabled;n.setAttribute("aria-label",label);n.dataset.focus="favorite-"+label;n.addEventListener("input",()=>change(n.value));return n;}
  };}
 function renderImport(parent,plugin,state,redraw){
- const u=ui(parent),draft=state.favorites||(state.favorites={path:"",account:plugin.config?.favoriteAccount||"本人",legacyFolder:"",plan:null,feedback:""});
+ require("./favorite-sync").renderSync(parent,plugin,redraw);
+ const u=ui(parent),draft=state.favorites||(state.favorites={path:"",account:plugin.config?.favoriteImportAccount||plugin.config?.favoriteAccount||"本人",legacyFolder:"",plan:null,feedback:""});
  const host=plugin.Host.favorites;
  u.e(parent,"h3","小红书收藏清单");
- u.e(parent,"p","导入你已有的 UTF-8 TSV 清单。保留标题和已提供的配文，可重复更新。账号在线同步尚未接入。","mla-muted");
+ u.e(parent,"p","导入你已有的 UTF-8 TSV 清单。保留标题和已提供的配文，可重复更新。也可使用上方浏览器同步入口。","mla-muted");
  const invalidate=()=>{draft.plan=null;draft.feedback="";draft.page=0;redraw();};
  u.field(parent,"账号备注",draft.account,v=>{draft.account=v;invalidate();},state.busy);
  u.e(parent,"p","此备注区分本地清单，未登录平台。以后更新同一批收藏请保持相同备注。","mla-muted");
@@ -89,13 +92,13 @@ function renderImport(parent,plugin,state,redraw){
   if(p.rows.length>30){u.e(parent,"p",`第 ${page+1} / ${Math.ceil(p.rows.length/30)} 页 · 确认会导入全部 ${p.rows.length} 条`,"mla-muted");u.button(parent,"上一页",()=>{draft.page=page-1;redraw();},state.busy||page===0);u.button(parent,"下一页",()=>{draft.page=page+1;redraw();},state.busy||(page+1)*30>=p.rows.length);}
   for(const error of p.errors)u.e(parent,"p",error,"mlf-error");
   if(p.legacy?.matches.length){u.e(parent,"p","检测到历史卡片，本版暂不覆盖或重复建卡：","mlf-error");for(const m of p.legacy.matches.slice(0,10))for(const path of m.paths)u.e(parent,"p",path,"mla-path");}
-  u.button(parent,"确认导入收藏",()=>act(async()=>{const result=await host.confirm(draft.path.trim(),draft.account.trim(),p,draft.legacyFolder);draft.plan=null;draft.feedback=`已写入 ${result.written} 张卡。`+(result.cancelled?"已停止，剩余卡片可在中栏继续写入。":"")+result.failures.map(x=>x.title+"："+x.message).join("；");plugin.config.favoriteAccount=draft.account.trim();await plugin.saveData(plugin.config);plugin.favoriteListUI={account:draft.account.trim(),cards:null};plugin.collectionPrefs.filter="favorites";await plugin.openCollection();plugin.notifyCollection();},"favorites_write"),state.busy||!p.token||!!p.errors.length||!!p.legacy?.matches.length);
+  u.button(parent,"确认导入收藏",()=>act(async()=>{const result=await host.confirm(draft.path.trim(),draft.account.trim(),p,draft.legacyFolder);draft.plan=null;draft.feedback=`已写入 ${result.written} 张卡。`+(result.cancelled?"已停止，剩余卡片可在中栏继续写入。":"")+result.failures.map(x=>x.title+"："+x.message).join("；");plugin.config.favoriteImportAccount=plugin.config.favoriteAccount=draft.account.trim();await plugin.saveData(plugin.config);plugin.favoriteListUI={account:draft.account.trim(),cards:null};plugin.collectionPrefs.filter="favorites";await plugin.openCollection();plugin.notifyCollection();},"favorites_write"),state.busy||!p.token||!!p.errors.length||!!p.legacy?.matches.length);
  }
  if(draft.feedback){const message=u.e(parent,"p",draft.feedback,"mla-muted");message.setAttribute("role","status");}
 }
 function renderList(parent,plugin,redraw){
  const u=ui(parent),state=plugin.favoriteListUI||(plugin.favoriteListUI={account:"本人",cards:null}),host=plugin.Host.favorites;
- u.e(parent,"h2","平台收藏");u.e(parent,"p","小红书 · 本地清单导入。只列本次账号备注下的收藏，导入不会判断远端取消收藏。","mlc-muted");
+ u.e(parent,"h2","平台收藏");require("./favorite-sync").renderSync(parent,plugin,redraw);u.e(parent,"p","小红书 · 浏览器同步或清单导入。只列当前本地范围的收藏，未观察到的条目不会被当作取消收藏。","mlc-muted");
  const reload=async()=>{if(state.busy)return;state.busy=true;state.error="";state.account=(state.draftAccount??state.account).trim();try{if(!state.account)throw Error("请填写账号备注。");state.cards=await host.list(state.account);plugin.config.favoriteAccount=state.account;await plugin.saveData(plugin.config);}catch(e){state.error=e.message;state.cards=[];}finally{state.busy=false;redraw();}};
  u.field(parent,"切换账号备注",state.draftAccount??state.account,v=>{state.draftAccount=v;},state.busy);
  u.button(parent,"查看此账号收藏",reload,state.busy);
