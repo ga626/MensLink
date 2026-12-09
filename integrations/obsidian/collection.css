@@ -40,3 +40,5 @@
 
 .mla .mlf-preview-row { display:flex; flex-direction:column; align-items:stretch; gap:6px; overflow-wrap:anywhere; }
 .mla .mlf-preview-row details { min-width:0; }
+
+.mlc { --mla-line:var(--background-modifier-border); --mla-bg:var(--background-primary); --mla-muted:var(--text-muted); }

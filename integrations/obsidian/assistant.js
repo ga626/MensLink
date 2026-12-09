@@ -44,7 +44,7 @@
     function importPage(){
       if(!host.collectItems){const flow=e(body,"ol","mla-steps");["选择资料","确认整理","在库中打开"].forEach((t,i)=>e(flow,"li",state.step===i?"is-current":"",t));}
       if(state.step===1){previewPage();return;}if(state.step===2){resultPage();return;}
-      if(host.collectItems)e(body,"p","mla-muted","加入后在中栏自动排队。完成的正文保存在 MensLink/收集/已整理。");
+      if(host.collectItems)e(body,"p","mla-muted",state.source==="平台收藏"?"确认导入后，在中栏“平台收藏”查看。来源卡保存在 MensLink/收藏。":"加入后在中栏自动排队。完成的正文保存在 MensLink/收集/已整理。");
       tabs(body,["电脑资料","网页链接","粘贴文字",...(options.plugin?.FavoritesUI?["平台收藏"]:[])],state.source,v=>{state.source=v;render();});
       if(state.source==="平台收藏"&&options.plugin?.FavoritesUI){options.plugin.FavoritesUI.renderImport(body,options.plugin,state,render);return;}
       if(state.source==="电脑资料"){
