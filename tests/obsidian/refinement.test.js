@@ -31,8 +31,8 @@ test("真实SQLite任务修订拒绝旧保存，终态不复活；旧collection�
   assert.equal(s.call("collection",{operation:"list"}).entries[0].id,old.id);
 });
 test("预检不读正文；真实提炼保存普通报告，批准与保存分离，来源变化拒绝沿用批准",async t=>{
-  const s=setup(t);await s.seed();await s.vault.create("MensLink/草稿/旧报告.md","不得再提炼的输出");
-  const pre=await s.host.preflight({kind:"vault",label:"整个库"});assert.equal(pre.manifest.length,2);assert.equal(pre.skipped.length,1);assert.equal(s.reads.length,0);
+  const s=setup(t);await s.seed();await s.vault.create("MensLink/草稿/旧报告.md","不得再提炼的输出");await s.vault.create("MensLink/收藏/合成来源卡.md","仅标题和卡片提示，不能当原文提炼");
+  const pre=await s.host.preflight({kind:"vault",label:"整个库"});assert.equal(pre.manifest.length,2);assert.equal(pre.skipped.length,2);assert.equal(s.reads.length,0);
   const task=await s.start();await until(()=>s.host.tasks[0].state==="review");
   assert.equal(s.host.tasks[0].payload.items.length,1);assert.match(s.host.tasks[0].payload.body,/原件/);
   assert.deepEqual(s.host.tasks[0].payload.approvals,[]);

@@ -119,7 +119,7 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
       const modern=Object.hasOwn(distill.kinds,options.action);
       if(modern&&(preflight.manifest.length>50||preflight.bytes>2*1024*1024))throw Error("本地提炼每批最多50份 / 2 MiB，请缩小范围。");
       if(modern&&options.provider!=="local")throw Error("本轮提炼与记忆只使用本地处理，不调用付费 AI。");
-      if(!(modern?["MensLink/提炼成果"]:OUTPUTS.slice(0,2)).includes(options.output))throw Error("请选择独立的草稿或报告目录。");
+      if(!(modern?["MensLink/提炼成果"]:["MensLink/草稿","MensLink/报告"]).includes(options.output))throw Error("请选择独立的草稿或报告目录。");
       const payload={...clone(options),vault_root:vault.adapter.getBasePath(),scope:preflight.scope,manifest:preflight.manifest,excluded:preflight.skipped.length,skipped:preflight.skipped.slice(0,80),index:0,items:[],approvals:[],applied:{},
         title:options.title?.trim().slice(0,120)||labels[options.action]+" · "+new Date().toLocaleDateString("zh-CN"),rules:String(options.rules||"").slice(0,10000),
         created_at:new Date().toISOString(),disclosure:options.provider==="local"?"本地原文整理 · 未调用模型。每篇最多1600字摘录，经验最多6行／1200字；关键词分类供你审阅，不代表语义推理或已验证经验。":"场景预置响应 · 未调用模型，仅匹配合成资料正文。"};
