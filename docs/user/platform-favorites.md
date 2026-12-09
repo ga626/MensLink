@@ -54,7 +54,7 @@
 
 当前整个 `MensLink/收藏` 目录都排除在提炼输入之外，有配文也不会自动成为提炼成果或正式记忆。MCP 不开放这些 `local_only` 来源；导入清单没有“允许 Agent”开关。
 
-收藏撤销沿用 Catalog 的来源撤销能力，当前平台收藏列表没有新增撤销按钮。开发管理入口为 `withdraw --data-root ROOT --source-id ID`，或 `catalog` 的 `withdraw` 操作；精确接口见[实现合同](../reference/implemented-contract.md)。撤销后搜索和旧引用停止返回该来源，列表标记“检索已撤销”，后续写卡停止，再导入不能恢复。已经生成的 Markdown 及人工笔记保留；若在单张卡写入过程中撤销，这张卡仍可能已经落盘。
+收藏撤销沿用 Catalog 的来源撤销能力，当前平台收藏列表没有新增撤销按钮。界面可从“外部输入→搜索正文→查看固定版本证据→撤销此来源的检索”再确认。开发管理入口为 `withdraw --data-root ROOT --source-id ID`，或 `catalog` 的 `withdraw` 操作；精确接口见[实现合同](../reference/implemented-contract.md)。撤销后搜索和旧引用停止返回该来源，列表标记“检索已撤销”，后续写卡停止，再导入不能恢复。已经生成的 Markdown 及人工笔记保留；若在单张卡写入过程中撤销，这张卡仍可能已经落盘。
 
 ## 旧卡与回退边界
 

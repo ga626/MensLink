@@ -1,6 +1,6 @@
 # MensLink
 
-2026-12-09收藏专项新增本地TSV预览、确认、稳定ID去重、来源卡补文与断点续写。入口沿用右侧“收集资料→平台收藏”和中栏“外部输入→平台收藏”；在线账号同步仍未接通。操作与限制见[平台收藏](docs/user/platform-favorites.md)，安装身份以[状态页](project_status/current.md)为准。
+2026-12-09开发候选已安装并在实际Obsidian用两张合成卡验过：本地TSV预览、确认、稳定ID去重、来源卡补文与断点续写。入口沿用右侧“收集资料→平台收藏”和中栏“外部输入→平台收藏”；在线账号同步仍未接通。操作与限制见[平台收藏](docs/user/platform-favorites.md)，安装身份以[状态页](project_status/current.md)为准。
 
 2026-10-30开发版新增单文件原件移动后的预览与确认关联，保持来源身份和历史引用；已安装并在实际Obsidian用合成原件验过。入口是“外部输入→展开任务详情→重新关联原件”，范围和恢复限制见[操作说明](docs/user/frontend-prototype.md)与[状态页](project_status/current.md)。完整备份/恢复切换仍待完成。
 
