@@ -23,6 +23,7 @@ const sentence = "蓝色刻度尺标记了第三次测量";
 
 function setup(t) {
   const local = path.join(repo, "local");
+  fs.mkdirSync(local, {recursive:true});
   const root = fs.mkdtempSync(path.join(local, "favorites-check-"));
   const vault = path.join(root, "vault");
   const data = path.join(root, "data");
