@@ -1,5 +1,7 @@
 # 定向验证与证据
 
+平台收藏：新增 `favorites.test.js`（真实CLI/SQLite）、`favorites-projection.test.js`（Vault写卡恢复/人改/撤销/取消）、`favorites-ui.test.js`（预览确认与账号列表切换）。核心读取/查询改动另跑Core、SDK只读回归和已有收集/提炼/工作台检查。冻结候选后Node用同一CLI；真实Obsidian只导入两张合成卡，检查同ID补文、批注保留、搜索旧引用与重载。未登录账号、未验证在线同步，不扫描历史私人收藏。
+
 原件重新关联：collection-queue.test.js增加实际CLI/SQLite的移动→预览→确认→更新链、两次移动、历史引用、hash/位置/活动任务冲突、过期/伪造预览、撤销、人改和快照审计恢复。workflow.test.js增加二次确认、输入保留、编辑失效及行内错误/取消。无MCP执行合同变化；候选冻结后运行受影响插件组与Core，再在实际Obsidian只移动项目合成原件、核对旧对象保留和重载，不用私人原件制造故障。
 
 本地提炼与记忆扩展：构建后沿用 refinement.test.js 与 workflow.test.js，覆盖报告输入防循环、Unicode证据、逐条复核、保存/正式记忆分离、来源/报告冲突、范围/到期/CAS撤销以及本地自动时段与每日上限；collection.test.js 与 collection-queue.test.js 复核原功能。冻结候选后通过 MENSLINK_SELECTION_CLI 指向同一候选 CLI 执行一次完整受影响检查，真实宿主另验新增合成样本、旧对象逐一摘要保留、重载和原生笔记。不读取私人正文或付费调用。

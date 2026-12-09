@@ -125,3 +125,73 @@ Catalog事务增加 `source_publications` 表（source/revision、collection、o
 `collection-read --data-root … --request -`只接受`operation=request/status/cancel/release`和已有`job_id`，后台范围从已确认清单和任务共同核对，不接受路径。`collection-worker --data-root …`取得同库生命周期锁，处理已请求读取、持久化代次与暂存结果后退出；不写Vault/Catalog，不加入MCP。原件发布前再次复核，暂停取消旧代次，宿主重开后点击继续。设置可关闭后台并恢复前台模式。它不是全部队列的独立常驻调度，详见[ADR 0010](../adr/0010-bounded-background-read.md)。
 
 `backup --data-root … --request -`提供create/list/verify及restore-copy（id、target_root）。仅数据库一致快照；SHA和完整性核对；只恢复不存在的新目录，不激活、不覆盖当前库，所有活动任务暂停且暂存取消。原件、Vault、配置和账号不在覆盖内，完整普通用户恢复仍待完成。
+
+## 2026-12-09：本地小红书收藏清单
+
+这是本地 TSV 导入合同。入口为右侧“收集资料 → 平台收藏”和中栏“平台收藏”；账号在线同步、B 站、图片/视频解析、远端取消收藏对账和旧卡迁移尚未实现。使用方式见[收藏清单说明](../user/platform-favorites.md)，取舍与回退见 [ADR 0012](../adr/0012-local-favorite-import.md)。本文不声明本次编译、安装或宿主验收已经通过。
+
+### 管理接口
+
+`favorites --data-root ROOT --request -` 仅从 stdin 接受 snake_case JSON。所有操作要求 `vault_root` 为存在、无链接的本地绝对目录，`account` 默认“本人”，非空、最多 80 个 .NET 字符单位且不含控制字符。`account` 去两端空白后参与范围身份，区分大小写；它不证明平台账号或登录。
+
+| operation | 其他请求字段 | 返回和作用 |
+|---|---|---|
+| `preview` | `path`：选定 TSV 文件位置 | `{token, rows, duplicates, errors}`；无错误才返回 token，不创建来源或卡片 |
+| `commit` | `token`，可选 `path`（若提供须等于预览位置） | `{cards}`；复核文件及库状态后，整批事务保存收藏与 Catalog 文本，待插件写卡 |
+| `list` | 无 | `{cards}`；仅返回该 Vault/账号备注范围，包含派生 `withdrawn` 状态 |
+| `check` | `id, card_version` | `{ready:true}`；插件每次写卡前复核身份、版本与未撤销，不修改完成状态 |
+| `ack` | `id, card_version` | `{acknowledged:true}`；版本及撤销复核后置 `pending=false, previous_version=card_version`；不直接读取或写入 Vault |
+
+预览 `rows` 每个不同 ID 一项，含 `id/title/body/albums/category/note_path/action/coverage`；action 当前为“新增、已存在、补充或更新文字、更新资料”。`duplicates` 只计规范化字段相同的重复行，不能当作同 ID 总行数。`errors` 非空则整批不能确认。
+
+`cards` 每项含 `id/title/url/body/albums/category/note_path/card_version/previous_version/pending/coverage/source_id/revision_id/withdrawn`。版本是 ID、标题、规范 URL、配文、分类、排序去重专辑序列化后的 SHA-256；`previous_version` 是最近 ACK 的卡片版本。`pending=true` 表示卡片写入尚未核对完成，内容可能已经能被本地搜索。撤销状态从 Catalog 来源读取，不凭客户端传入。
+
+### TSV 字段和限制
+
+| 标准字段 | 接受的表头 | 合同 |
+|---|---|---|
+| `id` | `笔记ID`、`笔记 ID`、`note_id`、`id` | 必需；24 位十六进制，保存为小写 |
+| `title` | `标题`、`title` | 必需；1–1000 个 .NET 字符单位，无控制字符 |
+| `body` | `配文`、`正文`、`body` | 可选；最多 100000 个 .NET 字符单位，可含换行 |
+| `album` | `专辑`、`album` | 可选；最多 200 个 .NET 字符单位，无控制字符；每行一个名称 |
+| `category` | `分类`、`category` | 可选；最多 200 个 .NET 字符单位，无控制字符 |
+| `url` | `原链接`、`链接`、`url` | 可选；仅接受同 ID 的 HTTPS 小红书 `/explore/{id}` 或 `/discovery/item/{id}` 原页 |
+| `ordinal` | `序号` | 可选并忽略；兼容历史三列 |
+
+表头去两端空白，英文别名不区分大小写；标准字段及其别名不得重复，未知列忽略。每条记录列数须等于表头；字段去两端空白。支持双引号包裹的制表符、多行内容和双引号转义。读取要求 `.tsv`、严格 UTF-8，可有 BOM；最多 2 MiB、1000 条逻辑数据记录（带引号的多行配文仍是一条记录），拒绝 NUL、空白文件、UNC 与链接路径。原始字节摘要与规范化文本分开保存。
+
+原链接只接受 `xiaohongshu.com` 或 `www.xiaohongshu.com`、默认 HTTPS 端口、无 userinfo 的同 ID 原页。最终保存 `https://www.xiaohongshu.com/explore/{id}`，不保留输入查询参数/片段，不请求网络验证可用性。输入正文作为资料文本处理，写卡时转义 Markdown/HTML，不执行资料里的指令。
+
+同 ID 的本次标题、配文、分类必须一致，允许多行增加专辑；同标题不同 ID 不合并。标题采用本次值，非空配文及分类更新，空值保留原值；专辑与历史并集后去重排序。未出现在本次清单的收藏保留，不据此删除条目、专辑或判定取消收藏。每个本地范围最多 5000 张卡，合并后的卡片 JSON 最多 12 MiB；超过上限整批拒绝。
+
+### 范围、预览与保存顺序
+
+`scope` 为规范化 Vault 绝对路径转大写、换行与去两端空白的 `account` 的 SHA-256。来源 URI 为 `menslink-favorite:xiaohongshu/{scope}/{id}`，目标路径为 `MensLink/收藏/小红书/{scope}/xhs-{id}.md`。账号备注或 Vault 位置变化会形成另一范围；没有范围改名、自动搬库映射或跨范围合并。本地全库搜索不新增账号备注过滤。
+
+预览 token 存在 SQLite，绑定 scope、文件位置、原始 SHA-256、当前范围所有卡片及 `policy_epoch` 基线，有效期 30 分钟。同范围新的成功预览替换旧 token。确认重读文件并核对基线；旧 ACK、其他提交或撤销造成基线变化即拒绝。预览不创建可检索来源或 Markdown，但可触发增表前数据库快照、表迁移和预览记录保存。
+
+确认持有 writer 锁，并在单个 SQLite 事务内保存卡片、不可变修订、片段、索引和覆盖标记，删除本范围预览；任何冲突不部分提交。标题/配文的索引先提交，再由插件逐卡 `check → Vault 创建/更新 → 读回核对 → ack`。数据库和 Vault 不构成原子事务；`pending` 只能在正常写卡流程核对后视为完成。已有 pending 卡若收到不同新版本，要求先处理上次写卡；同版本重放可继续。
+
+卡片以 `menslink-favorite v1` 标记固定来源区，包含 ID、`card_version` 与来源区摘要；结束标记后的“我的笔记”尾部逐字保留。更新要求现有来源区摘要正确，且版本为本次版本或最近 ACK 的 `previous_version`。同版本内容一致不重复写；来源区人改、目标占用和版本不匹配拒绝更新。已经 ACK 过的卡片若目标文件消失，按可能被移动/删除处理并停止，不自动在旧位置再建一张。
+
+插件取消只停止后续卡片，当前单次写入可能完成；已提交的数据库与已生成文件保留。重开后从 `list` 的 pending 显式恢复，重写前再次检查撤销；未实现常驻收藏 worker 或自动恢复写卡。常见错误包括 `favorite_preview_expired`、`changed_since_preview`、`favorite_changed`、`favorite_conflict`、`source_withdrawn`、`favorite_row_limit`、`favorite_columns_invalid`、`favorite_quotes_invalid`，路径/编码错误沿用 Core。
+
+### SQLite、证据层与撤销
+
+新增表由 SQLite 适配器集中管理：
+
+| 表 | 关键字段 | 用途 |
+|---|---|---|
+| `favorite_cards` | `scope TEXT, id TEXT, payload TEXT`，联合主键 `(scope,id)` | 保存卡片内容、目标位置、版本、来源/修订映射与 pending |
+| `favorite_previews` | `token TEXT PRIMARY KEY, scope TEXT, payload TEXT, created_at INTEGER` | 预览计划与秒级创建时间；payload 含 `path/hash/baseline/ids` |
+| `favorite_evidence` | `revision_id TEXT PRIMARY KEY REFERENCES revisions(id), text_kind TEXT, coverage TEXT` | 为固定修订保留实际文字层和覆盖标记 |
+
+补表前创建一致数据库快照，建表事务保留既有数据，数据库/协议标识不变。CLI 调用 `Catalog`，插件不直写 SQLite；无新增依赖。现有普通文件 `collection_jobs` 和 `source_publications` 不承担收藏身份或写卡状态。
+
+仅标题索引为标题自身，命中 `text_kind=title_metadata, coverage=title_only`；有配文索引为 `标题 + \n\n + 配文`，命中 `imported_native_text/native_text_partial`。专辑、分类、卡片说明与“我的笔记”不进入该来源索引。有配文不等于图片、视频、评论或完整教程已取得。标题或配文变化生成/选择相应不可变修订，仅专辑/分类更新可复用修订。固定引用与 Unicode code point 定位不变，历史 excerpt 与 coverage 保持原修订；结果 `title` 是来源当前标题元数据。
+
+全部保存 `agent_allowed=false`，默认 `local_only`；管理接口不开放 Agent 授权，MCP 仍仅 `search/fetch/status`。`MensLink/收藏` 从现有提炼输入全部排除，不自动形成经验或正式记忆。
+
+撤销沿用 `withdraw`/`catalog withdraw`，搜索和历史 fetch 都过滤已撤销来源，同时提高策略代际；再导入、check、ACK 均不能恢复。列表派生 `withdrawn=true`，插件跳过该卡，已有 Markdown 和人工笔记保留。单次 Vault 写入与撤销无法原子锁定：若撤销发生在 check 后，卡片可能已写出，ACK 会拒绝；不把撤销解释为删除本地文件。完整旧库回退必须配套旧程序、安装前数据库副本及 Vault 副本，并另行核对新增数据/撤销。
+
+旧卡检查由插件在预览和确认时执行，只扫描用户指定的库内相对目录，按 `xhs-{24位ID}.md` 文件名匹配；不读正文、不全库搜索。隐藏目录、库根、MensLink 工作目录与链接不接受，最多枚举 20000 项；匹配本批任意 ID 即阻断整批确认，不迁移、覆盖或自动认领。未选择目录不证明旧卡不存在。

@@ -7,7 +7,7 @@ const hash = text => createHash("sha256").update(text).digest("hex");
 const clone = value => JSON.parse(JSON.stringify(value));
 const labels = {classify:"分类整理", summary:"汇总报告", experience:"经验提炼",...distill.kinds};
 const states = {queued:"等待中",running:"处理中",paused:"已暂停",review:"需要审阅",completed:"已完成",cancelled:"已取消",failed:"处理失败"};
-const OUTPUTS = ["MensLink/草稿", "MensLink/报告", "MensLink/整理记录", "MensLink/收集/待整理", "MensLink/收集/整理失败", "MensLink/提炼成果"];
+const OUTPUTS = ["MensLink/收藏", "MensLink/草稿", "MensLink/报告", "MensLink/整理记录", "MensLink/收集/待整理", "MensLink/收集/整理失败", "MensLink/提炼成果"];
 function validPath(value){return typeof value === "string" && value.length < 2000 && !/[\\\r\n\[\]#^:]/.test(value) && !value.split("/").some(s=>!s || s === "." || s === ".." || s.startsWith("."));}
 function excluded(p,includeReports=false){return OUTPUTS.filter(root=>!includeReports||root!=="MensLink/报告").some(root=>p===root||p.startsWith(root+"/"));}
 function bodyText(text){

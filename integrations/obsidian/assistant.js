@@ -31,7 +31,8 @@
       if(lastPage!==state.page){lastPage=state.page;state.feedback=state.page==="import"?"选择来源，加入后自动整理成 Obsidian 笔记。":"建议在中栏预览，确认后才修改笔记。";feedback.textContent=state.feedback;}
       const active=state.page==="import"?"import":"ai";
       if(!options.embedded)for(const[id,label]of[["import","收集资料"],["ai","AI 助手"]]){const b=button(nav,label,()=>{state.page=id;render();},active===id?"is-active":"");b.disabled=state.busy;b.setAttribute("aria-current",active===id?"page":"false");}
-      if(state.busy&&state.operation!=="publish"){notice(body,state.operation==="pick"?"请在选择窗口中操作":state.operation==="collect"?"正在保存收集清单":"正在读取本次选择",state.operation==="pick"?"可切换磁盘并多选。也可取消后直接拖入资料。":state.operation==="collect"?"加入后在中栏查看进度、暂停、继续和失败原因。":"正在读取所选范围，原件保持不动。");if(state.operation!=="collect"){const cancel=button(body,"取消本次操作",()=>host.cancelOperation?.(state.operation));cancel.disabled=false;}}
+      if(state.busy&&state.operation==="favorites_write"){notice(body,"正在保存收藏","本批已确认，停止后保留已保存内容，剩余卡片可稍后继续。");const cancel=button(body,"取消本次操作",()=>host.favorites?.cancel());cancel.disabled=false;}
+      if(state.busy&&!["publish","favorites_write"].includes(state.operation)){notice(body,state.operation==="pick"?"请在选择窗口中操作":state.operation==="collect"?"正在保存收集清单":"正在读取本次选择",state.operation==="pick"?"可切换磁盘并多选。也可取消后直接拖入资料。":state.operation==="collect"?"加入后在中栏查看进度、暂停、继续和失败原因。":"正在读取所选范围，原件保持不动。");if(state.operation!=="collect"){const cancel=button(body,"取消本次操作",()=>host.cancelOperation?.(state.operation));cancel.disabled=false;}}
       if(state.page==="import"){importPage();return;}
       if(options.plugin){renderAIStatus();return;}
       notice(body,"界面未加载","请重新打开整理助手。");
@@ -44,7 +45,8 @@
       if(!host.collectItems){const flow=e(body,"ol","mla-steps");["选择资料","确认整理","在库中打开"].forEach((t,i)=>e(flow,"li",state.step===i?"is-current":"",t));}
       if(state.step===1){previewPage();return;}if(state.step===2){resultPage();return;}
       if(host.collectItems)e(body,"p","mla-muted","加入后在中栏自动排队。完成的正文保存在 MensLink/收集/已整理。");
-      tabs(body,["电脑资料","网页链接","粘贴文字"],state.source,v=>{state.source=v;render();});
+      tabs(body,["电脑资料","网页链接","粘贴文字",...(options.plugin?.FavoritesUI?["平台收藏"]:[])],state.source,v=>{state.source=v;render();});
+      if(state.source==="平台收藏"&&options.plugin?.FavoritesUI){options.plugin.FavoritesUI.renderImport(body,options.plugin,state,render);return;}
       if(state.source==="电脑资料"){
         const drop=e(body,"div","mla-drop");e(drop,"h3","","选择文件和文件夹");e(drop,"p","","可浏览 D 盘、E 盘，混合多选、跨目录追加。");const b=button(drop,state.operation==="pick"?"正在选择…":"浏览电脑资料",pick,"mod-cta");b.disabled=state.busy;e(drop,"p","mla-muted","也可从资源管理器拖入。点击“加入并整理”后读取所选范围。原件保留原位。");
         drop.addEventListener("dragover",ev=>{ev.preventDefault();drop.classList.add("is-dragging");});drop.addEventListener("dragleave",()=>drop.classList.remove("is-dragging"));

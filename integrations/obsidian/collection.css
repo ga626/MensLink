@@ -33,3 +33,10 @@
 
 .mlc-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 var(--font-text);margin:12px 0}.mlc-evidence{margin:12px 0}.mlc-evidence>summary{cursor:pointer;color:var(--text-muted)}
 .mlf-background-toggle{display:flex;align-items:center;gap:8px;margin:14px 0}.mlf-background-toggle input[type=checkbox]{width:var(--checkbox-size,16px);height:var(--checkbox-size,16px);min-width:var(--checkbox-size,16px);flex:0 0 auto;margin:0}
+
+.mlc-favorite { border-bottom: 1px solid var(--background-modifier-border); padding: 14px 0; overflow-wrap: anywhere; }
+.mlc-favorite h3 { margin: 0 0 6px; font-size: 15px; }
+.mlc-favorite button { margin: 4px 8px 4px 0; }
+
+.mla .mlf-preview-row { display:flex; flex-direction:column; align-items:stretch; gap:6px; overflow-wrap:anywhere; }
+.mla .mlf-preview-row details { min-width:0; }

@@ -83,6 +83,7 @@ public sealed partial class Catalog
 
     private object Capture(CatalogRequest request)
     {
+        if(request.NotePath?.StartsWith("MensLink/收藏/",StringComparison.Ordinal)==true) throw new ContractException("favorite_evidence_requires_review");
         if(string.IsNullOrWhiteSpace(request.VaultRoot)||string.IsNullOrWhiteSpace(request.NotePath)||!Guid.TryParse(request.TaskId,out _)) throw new ContractException("invalid_argument");
         using var c=Open(readOnly:true);
         string json=Scalar(c,null,"SELECT payload FROM refinement_tasks WHERE id=$id AND state IN ('queued','running')",("$id",request.TaskId!)) ?? throw new ContractException("refinement_changed");

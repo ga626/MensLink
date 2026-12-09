@@ -69,6 +69,7 @@ def main():
     shutil.copytree(source / "integrations/obsidian", candidate / "plugin")
     shutil.copytree(source / "tests/fixtures/workbench", candidate / "fixtures")
     shutil.copytree(source / "tests/fixtures/scenarios", candidate / "fixtures/scenarios")
+    shutil.copytree(source / "tests/fixtures/favorites", candidate / "fixtures/favorites")
     shutil.copyfile(source / "LICENSE", candidate / "LICENSE")
     files = {p.relative_to(candidate).as_posix(): digest(p) for p in sorted(candidate.rglob("*")) if p.is_file()}
     manifest = {"schema": "menslink-preview-candidate/v1", "kind": receipt["kind"],

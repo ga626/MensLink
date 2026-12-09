@@ -10,22 +10,35 @@ public static class TextFiles
     public const int MaxBytes = 8 * 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    public static ImportPreview Preview(string root, string path)
+    public static ImportPreview Preview(string root, string path) => Inspect(root, path, false);
+
+    private static ImportPreview Inspect(string root, string path, bool favorites)
     {
         root = System.IO.Path.GetFullPath(root);
         path = System.IO.Path.GetFullPath(path);
         Guard(root, path);
-        if (!new[] { ".txt", ".md" }.Contains(System.IO.Path.GetExtension(path).ToLowerInvariant()))
+        var extension = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        if (favorites ? extension != ".tsv" : extension is not (".txt" or ".md"))
             throw new ContractException("format_not_supported");
         var file = new FileInfo(path);
         if (!file.Exists) throw new ContractException("source_unavailable");
-        if (file.Length > MaxBytes) throw new ContractException("requires_limit_override");
+        if (file.Length > (favorites ? FavoriteSheet.MaxBytes : MaxBytes)) throw new ContractException("requires_limit_override");
         return new(root, path, file.Length, file.LastWriteTimeUtc.Ticks);
     }
 
-    public static TextSnapshot Read(ImportPreview preview)
+    public static TextSnapshot Read(ImportPreview preview) => ReadChecked(preview, false);
+
+    internal static TextSnapshot ReadFavoriteFile(string path)
     {
-        if (Preview(preview.Root, preview.Path) != preview)
+        if (!System.IO.Path.IsPathFullyQualified(path)) throw new ContractException("path_unsupported");
+        string full = System.IO.Path.GetFullPath(path);
+        string root = System.IO.Path.GetDirectoryName(full) ?? throw new ContractException("path_unsupported");
+        return ReadChecked(Inspect(root, full, true), true);
+    }
+
+    private static TextSnapshot ReadChecked(ImportPreview preview, bool favorites)
+    {
+        if (Inspect(preview.Root, preview.Path, favorites) != preview)
             throw new ContractException("changed_since_preview");
         // 只共享读取，读取期间不允许其他句柄写入或删除。
         using var input = new FileStream(preview.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -45,7 +58,7 @@ public static class TextFiles
         using var memory = new MemoryStream();
         input.CopyTo(memory);
         byte[] bytes = memory.ToArray();
-        if (Preview(preview.Root, preview.Path) != preview) throw new ContractException("changed_since_preview");
+        if (Inspect(preview.Root, preview.Path, favorites) != preview) throw new ContractException("changed_since_preview");
         string text;
         try { text = StrictUtf8.GetString(bytes).TrimStart('\uFEFF'); }
         catch (DecoderFallbackException) { throw new ContractException("encoding_not_supported"); }

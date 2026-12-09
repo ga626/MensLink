@@ -456,6 +456,50 @@
     {
       "path": "docs/adr/0011-confirmed-source-relink.md",
       "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/FavoriteSheet.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Favorites.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/favorites.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/favorites-legacy.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorites.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorites-projection.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/favorites/收藏清单-首次.tsv",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/favorites/收藏清单-更新.tsv",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0012-local-favorite-import.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/user/platform-favorites.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorites-ui.test.js",
+      "kind": "file"
     }
   ],
   "inherited_documents": [
@@ -479,7 +523,7 @@
     "完整Obsidian管理插件",
     "PDF/网页解析",
     "持久任务",
-    "平台同步",
+    "平台账号在线同步",
     "安装器"
   ]
 }

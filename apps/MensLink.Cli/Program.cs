@@ -25,7 +25,7 @@ try
         "init" or "status" or "serve" or "collection-worker" => ["--data-root"],
         "preview" => ["--data-root", "--root", "--file"],
         "prepare-selection" or "verify-selection" or "organization-proposal" => ["--request"],
-        "collection" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "backup" or "memory" or "catalog" => ["--data-root", "--request"],
+        "collection" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "backup" or "memory" or "catalog" => ["--data-root", "--request"],
         "import" => ["--data-root", "--manifest", "--allow-agent"],
         "search" => ["--data-root", "--query", "--max-chars"],
         "fetch" => ["--data-root", "--source-id", "--revision-id", "--chunk-id", "--max-chars"],
@@ -33,7 +33,7 @@ try
         _ => throw new ContractException("invalid_argument")
     };
     if (options.Keys.Any(key => !allowed.Contains(key))) throw new ContractException("invalid_argument");
-    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "backup" or "memory" or "catalog")
+    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "backup" or "memory" or "catalog")
     {
         // 请求只走 stdin，不在命令行或临时文件留下私人路径与正文。
         if (Required("--request") != "-") throw new ContractException("invalid_argument");
@@ -47,6 +47,7 @@ try
         else if (command == "collection-queue") Console.WriteLine(Wire.Serialize(new CollectionQueueStore(Required("--data-root")).Execute(Wire.Parse<CollectionQueueRequest>(json))));
         else if (command == "collection-read") Console.WriteLine(Wire.Serialize(new CollectionReadStore(Required("--data-root")).Execute(Wire.Parse<CollectionReadRequest>(json))));
         else if (command == "collection-relink") Console.WriteLine(Wire.Serialize(new CollectionRelinkStore(Required("--data-root")).Execute(Wire.Parse<CollectionRelinkRequest>(json))));
+        else if (command == "favorites") Console.WriteLine(Wire.Serialize(new Catalog(Required("--data-root")).Favorites(Wire.Parse<FavoriteRequest>(json))));
         else if (command == "backup") Console.WriteLine(Wire.Serialize(new CatalogBackup(Required("--data-root")).Execute(Wire.Parse<BackupRequest>(json))));
         else if (command == "refinement") Console.WriteLine(Wire.Serialize(new RefinementStore(Required("--data-root")).Execute(Wire.Parse<RefinementRequest>(json))));
         else if (command == "catalog") Console.WriteLine(Wire.Serialize(new Catalog(Required("--data-root")).Manage(Wire.Parse<CatalogRequest>(json))));

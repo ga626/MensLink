@@ -47,7 +47,8 @@ module.exports = class MensLinkPreview extends Plugin {
     delete nodeRequire.cache[nodeRequire.resolve(flowPath)];
     this.Flow=nodeRequire(flowPath);
     const organizationPath=require("node:path").join(pluginRoot,"organization.js");delete nodeRequire.cache[nodeRequire.resolve(organizationPath)];this.Organization=nodeRequire(organizationPath);
-    for(const name of ["distillation.js","refinement-host.js","refinement.js","collection-queue.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
+    for(const name of ["favorites.js","favorites-legacy.js","distillation.js","refinement-host.js","refinement.js","collection-queue.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
+    this.FavoritesUI=nodeRequire(require("node:path").join(pluginRoot,"favorites.js"));
     this.RefinementUI=nodeRequire(require("node:path").join(pluginRoot,"refinement.js"));
     this.organizationAction="classify";this.organizationReview=null;this.aiBusy=false;this.organizationError="";
     this.collectionReview=null;this.collectionFeedback="";
@@ -68,8 +69,9 @@ module.exports = class MensLinkPreview extends Plugin {
     document.head.append(style);
     this.register(() => style.remove());
     this.config = await this.loadData() || {};
+    this.favoriteListUI={account:this.config.favoriteAccount||"本人",cards:null};
     const p=this.config?.collectionPrefs||{};
-    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","failed","refinement","search"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
+    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","failed","refinement","search","favorites"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
     this.CollectionQueue=this.Host.queue;
     void this.CollectionQueue.init().catch(error=>{this.collectionQueueError=error.message;this.notifyCollection();});
     this.Refinement=this.Host.refinement;
