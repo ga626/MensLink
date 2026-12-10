@@ -522,6 +522,26 @@
       "kind": "file"
     },
     {
+      "path": "integrations/browser/runner.html",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/browser/runner.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorite-browser.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorite-sync-bridge.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorite-sync.test.js",
+      "kind": "file"
+    },
+    {
       "path": "docs/adr/0013-browser-favorite-sync.md",
       "kind": "file"
     }

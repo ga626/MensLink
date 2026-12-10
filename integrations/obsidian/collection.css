@@ -42,3 +42,5 @@
 .mla .mlf-preview-row details { min-width:0; }
 
 .mlc { --mla-line:var(--background-modifier-border); --mla-bg:var(--background-primary); --mla-muted:var(--text-muted); }
+
+.mlc-favorite-category{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.mlc-favorite-category input{min-width:0;width:12em;max-width:100%}

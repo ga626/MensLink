@@ -53,6 +53,7 @@ module.exports = class MensLinkPreview extends Plugin {
     this.organizationAction="classify";this.organizationReview=null;this.aiBusy=false;this.organizationError="";
     this.collectionReview=null;this.collectionFeedback="";
     this.collectionEntries=[];this.collectionListeners=new Set();this.collectionSelection=new Set();
+    this.setIcon=setIcon;
     this.prototypeState=this.Prototype.createState();
     const hostPath = require("node:path").join(pluginRoot, "host.js");
     for (const name of ["picker.js", "processing.js", "organization-host.js"]) {
@@ -71,7 +72,7 @@ module.exports = class MensLinkPreview extends Plugin {
     this.config = await this.loadData() || {};
     this.favoriteListUI={account:this.config.favoriteAccount||"本人",cards:null};
     const p=this.config?.collectionPrefs||{};
-    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","failed","refinement","search","favorites"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
+    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","failed","refinement","search"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source","category"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
     this.CollectionQueue=this.Host.queue;
     void this.CollectionQueue.init().catch(error=>{this.collectionQueueError=error.message;this.notifyCollection();});
     this.Refinement=this.Host.refinement;

@@ -8,6 +8,8 @@ const errors={
  background_unavailable:["后台读取尚未完成，已停止本次等待。","暂存结果保留；可重试或关闭后台读取后使用前台模式。","limited"],
  collection_read_limit:["后台暂存达到容量上限。","先处理已有任务，或关闭后台读取后重试。","conditional"],
  index_unavailable:["正文已保留，但尚未进入检索库。","重试时将核对已有正文并继续建索引，不重复生成。","conditional"],
+ favorite_note_changed:["来源卡有人工编辑、已移动或写入位置被占用。","请核对诊断信息，保留个人笔记并恢复来源区或原文件位置后重试。","conditional"],
+ favorite_changed:["收藏已更新，当前任务的版本已经过期。","重新打开待整理并处理最新版本。","conditional"],
  source_withdrawn:["此来源已撤销，不能自动重新发布。","原件和笔记保留；请核对撤销记录。","none"],
  format_not_supported:["此格式尚未接入正文解析。","先转换为 UTF-8 的 MD/TXT，再重新添加。","none"],
  web_not_connected:["网页正文提取尚未接通。","在浏览器复制正文，使用“粘贴文字”收集。","none"],
@@ -30,7 +32,7 @@ function failure(code,path,detail,stage="读取正文"){
 }
 function name(text){return String(text||"资料").replace(/\.(md|txt)$/i,"").replace(/[\\/:*?"<>|#^[\]\r\n]/g,"-").replace(/[. ]+$/g,"").slice(0,65)||"资料";}
 function body(input,text,rawHash){return ["---","menslink_kind: collected_text","source_origin: "+JSON.stringify(input.path),...(rawHash?["source_raw_sha256: "+rawHash]:[]),"agent_allowed: false","---","",...(/^#\s+\S/m.test(text)?[]:["# "+name(input.name),""]),text,""].join("\n");}
-function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,openNote}){
+function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,openNote,projectFavorite,verifyFavorite}){
  const vault=plugin.app.vault;
  let tasks=[],paused=false,ready,closed=false,pumping=false,tail=Promise.resolve();
  const requests=new Map();
@@ -92,6 +94,12 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
   if(terminal(t.state)||t.state==="paused")return;
   if(await interrupt(t))return;
   t=await save(t,"running");p=t.payload;
+  if(p.input.kind==="favorite"&&!p.outputs.length){
+   p.stage="保存收藏正文";t=await save(t);p=t.payload;
+   const output=await projectFavorite(p.input,()=>closed||paused||!!requests.get(id));
+   if(output){p.outputs=[output];p.manifest=[{name:p.input.name,path:p.input.path}];p.cursor=1;t=await save(t);}
+   await interrupt(clone(t));return;
+  }
   if(!p.manifest){
    p.stage="检查来源范围";t=await save(t);p=t.payload;
    if(p.input.kind==="url")p.failures.push(failure("web_not_connected",p.input.path));
@@ -157,6 +165,12 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
   // 先更新来源清单，再提交完成；重载恢复可核对同一组路径，避免重复笔记。
   const list=await processing.collection({operation:"list"}),entry=list.entries.find(x=>x.id===t.collection_id);
   if(!entry)throw Error("收集记录已被删除，保留已生成正文。");
+  if(p.input.kind==="favorite"){
+   const ref=p.input.favorite;
+   if(entry.input.favorite?.card_version!==ref.card_version)throw Object.assign(Error("收藏版本已更新"),{code:"favorite_changed"});
+   p.outputs[0].sha256=await verifyFavorite(p.input);
+   if(await interrupt(t))return;
+  }
   const paths=p.outputs.map(x=>x.path);
   if(!paths.length)throw Object.assign(Error("没有正文成果"),{code:"empty_text"});
   if(entry.state!=="organized"||JSON.stringify(entry.note_paths)!==JSON.stringify(paths))await processing.collection({operation:"complete",updates:[{id:entry.id,expected_revision:entry.revision,note_paths:paths}]});
@@ -174,15 +188,24 @@ function createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,ope
  const api={
   get tasks(){return tasks;},get paused(){return paused;},states,
   latest(id){return tasks.find(x=>x.collection_id===id);},
-  state(entry){return api.latest(entry.id)?.state||(entry.state==="organized"?"legacy_completed":"legacy_pending");},
+  state(entry){
+   const task=api.latest(entry.id);
+   if(entry.input?.kind==="favorite"&&task?.state==="completed"&&task.payload.input.favorite.card_version!==entry.input.favorite.card_version)return "legacy_pending";
+   return task?.state||(entry.state==="organized"?"legacy_completed":"legacy_pending");
+  },
   request(id){return requests.get(id);},
   async init(){if(ready)return ready;ready=serial(async()=>{accept(await processing.queue({operation:"list"}));for(const value of tasks.filter(x=>["queued","running"].includes(x.state))){const t=clone(value);const read=t.payload.read_mode&&processing.read?(await processing.read({operation:"status",job_id:t.id})).read:null;t.payload.stage=read?.state==="ready"?"后台正文已准备；点击继续核对并写入笔记":"上次未完成；点击继续恢复";await save(t,"paused");}}).catch(e=>{ready=null;throw e;});return ready;},
-  async start(entries){await api.init();await serial(async()=>{for(const entry of entries){const prior=api.latest(entry.id);if(prior&&!terminal(prior.state))continue;
+  async start(entries,{observed=false}={}){await api.init();let started=0;await serial(async()=>{for(const entry of entries){const prior=api.latest(entry.id);if(prior&&!terminal(prior.state))continue;
+   if(entry.input.kind==="favorite"){
+    if(!entry.input.favorite.has_body)continue;
+    if(observed&&(entry.state==="organized"||prior?.state==="failed"||prior?.state==="stopped"||
+     (prior?.state==="completed"&&prior.payload.input.favorite.card_version===entry.input.favorite.card_version)))continue;
+   }
    if(prior?.state==="failed"&&!api.canRetry(prior))throw Error("当前条件下不能重试，请按失败原因处理后重新添加。");
    const payload={input:clone(entry.input),created_at:new Date().toISOString(),attempt:(prior?.payload.attempt||0)+1,previous_job_id:prior?.id||null,outputs:[],failures:[],cursor:0,stage:"等待开始"};
    accept(await processing.queue({operation:"create",collection_id:entry.id,state:"queued",payload}));const t=clone(api.latest(entry.id));
-   await projection(t);if(paused)await save(clone(api.latest(entry.id)),"paused");
-  }});pump();},
+   await projection(t);if(paused)await save(clone(api.latest(entry.id)),"paused");started++;
+  }});pump();return started;},
   canRetry(t){return t.state==="failed"&&t.payload.failures.length>0&&t.payload.failures.every(x=>x.retry!=="none"&&(x.retry!=="limited"||t.payload.attempt<3));},
   async control(id,action){await api.init();requests.set(id,action==="stop"?"stopped":action==="pause"?"paused":null);notify();
    try{await serial(async()=>{let t=clone(current(id));if(terminal(t.state))return;

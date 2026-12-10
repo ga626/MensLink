@@ -1,14 +1,22 @@
 namespace MensLink.Core;
 
+public sealed record CollectionFavorite(string Account, string Id, string CardVersion, string SourceId,
+    string RevisionId, string NotePath, bool HasBody);
+
 public sealed record CollectionInput(string Name, string Path, string Kind = "file", string? Text = null,
     string Category = "待整理", bool Demo = false, bool IsFolder = false, long? Size = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? IdentityPath = null);
+    string? IdentityPath = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    CollectionFavorite? Favorite = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? CategoryOverride = null);
 public sealed record CollectionEntry(string Id, CollectionInput Input, string CreatedAt, long Revision,
     string State, string[] NotePaths);
 public sealed record CollectionUpdate(string Id, long ExpectedRevision, string[] NotePaths);
 public sealed record CollectionRequest(string Operation, CollectionInput[]? Items = null,
-    string[]? Ids = null, CollectionUpdate[]? Updates = null);
+    string[]? Ids = null, CollectionUpdate[]? Updates = null, string? Id = null,
+    long? ExpectedRevision = null, string? Category = null);
 public sealed record CollectionSnapshot(CollectionEntry[] Entries);
 
 public static class CollectionRules

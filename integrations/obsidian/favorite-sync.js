@@ -3,8 +3,11 @@ const http=require('node:http');
 const {randomBytes,timingSafeEqual}=require('node:crypto');
 const EXTENSION_ID='jcfeeidegmdghpdhlnpefhhnpbjomlfh';
 const ORIGIN='chrome-extension://'+EXTENSION_ID;
+const limits=[5,15,30];
+const defaultLimit=config=>limits.includes(config?.favoriteSyncLimit)?config.favoriteSyncLimit:5;
 // A bounded local input channel; no paths, cookies, remote fetch or arbitrary commands.
-async function listenSync({execute,onChange=()=>{},lifetime=30*60*1000}){
+async function listenSync({execute,onChange=()=>{},lifetime=30*60*1000,limit=5}){
+ if(!limits.includes(limit))throw Error('请选择每次同步 5、15 或 30 条。');
  let secret=randomBytes(32).toString('hex');
  let closed=false,inflight=false,account=null,runId=null,last=null,port,pending=Promise.resolve();
  const expires=Date.now()+lifetime;
@@ -26,6 +29,7 @@ async function listenSync({execute,onChange=()=>{},lifetime=30*60*1000}){
   try{
    for await(const chunk of req){size+=chunk.length;if(size>1024*1024)throw Error('request_too_large');parts.push(chunk);}
    const input=JSON.parse(Buffer.concat(parts).toString('utf8'));
+   if(input?.operation==='scope'&&Object.keys(input).length===1){reply(200,{limit});return;}
    if(!input||Array.isArray(input)||typeof input!=='object'||!['begin','batch','finish','status'].includes(input.operation))throw Error('operation_rejected');
    const permitted=['operation','account_id','run_id','batch_id','rows','reason','limit','caption_issue'];
    if(Object.keys(input).some(k=>!permitted.includes(k)))throw Error('field_rejected');
@@ -34,7 +38,7 @@ async function listenSync({execute,onChange=()=>{},lifetime=30*60*1000}){
    if(runId&&input.operation==='begin')throw Error('already_started');
    if(!runId&&input.operation!=='begin')throw Error('begin_required');
    if(runId&&input.run_id!==runId)throw Error('run_mismatch');
-   if(input.operation==='begin'&&![5,15,30].includes(input.limit))throw Error('limit_invalid');
+   if(input.operation==='begin'&&input.limit!==limit)throw Error(`本次范围为 ${limit} 条，请在扩展中使用相同条数。`);
    if(input.operation==='batch'&&(!Array.isArray(input.rows)||input.rows.length<1||input.rows.length>5))throw Error('rows_invalid');
    if(closed)throw Error('pairing_expired');
    pending=execute(input);const result=await pending;account=input.account_id;runId=result.run?.run_id||runId;last=result;
@@ -55,55 +59,75 @@ async function listenSync({execute,onChange=()=>{},lifetime=30*60*1000}){
   if(runId&&last?.run?.state==='running'){try{last=await execute({operation:'finish',account_id:account,run_id:runId,reason});}catch{}}
   notify();
  }
- return {get code(){return closed?'':`menslink-sync-v1:${port}:${secret}`;},port,expires,get last(){return last;},get closed(){return closed;},close};
+ return {get code(){return closed?'':`menslink-sync-v1:${port}:${secret}`;},port,expires,limit,get last(){return last;},get closed(){return closed;},close};
 }
 function createSyncHost(plugin,{processing,favorites}){
- let connection=null,error='',saved=null,starting=null;
+ let connection=null, error='', saved=null, starting=null, revision=0;
+ const unresolved=new Set();
  const api=payload=>processing.favoriteSync({vault_root:plugin.app.vault.adapter.getBasePath(),...payload});
- async function execute(payload){const result=await api(payload);if(payload.operation==='batch'){
-   try{result.projection=await favorites.receive(result.cards,result.account);}
+ function changed(){revision++;plugin.notifyCollection?.();}
+ async function execute(payload){
+  const result=await api(payload.operation==='batch'?{...payload,enqueue:true}:payload);
+  if(payload.operation==='batch'){
+   try{result.projection=await favorites.receive(result.cards,result.account,result.entries);}
    catch(err){result.projection={failures:result.cards.map(card=>({id:card.id,title:card.title,message:err.message}))};}
+   for(const card of result.cards)unresolved.delete(card.id);
+   for(const failure of result.projection.failures)unresolved.add(failure.id);
    plugin.config.favoriteImportAccount??=plugin.config.favoriteAccount||'本人';
    plugin.favoriteListUI={account:result.account,cards:null};plugin.config.favoriteAccount=result.account;
   }
-  plugin.config.favoriteSyncLast={accountId:payload.account_id,runId:result.run.run_id};
+  plugin.config.favoriteSyncLast={accountId:payload.account_id,runId:result.run.run_id,pendingCount:unresolved.size};
   saved=result;
-  try{await plugin.saveData(plugin.config);}catch(err){error='同步内容已入库，但工作台设置未保存。'+err.message;}
+  try{await plugin.saveData(plugin.config);}catch(err){error='工作台设置保存失败：'+err.message;}
   return result;
  }
  plugin.register(()=>{void connection?.close('browser_closed');});
  return {
-  async start(){if(starting)return starting;if(connection&&!connection.closed&&(!connection.last||connection.last.run.state==='running'))return connection;starting=(async()=>{await connection?.close();error='';saved=null;connection=await listenSync({execute,onChange:()=>plugin.notifyCollection?.()});return connection;})();try{return await starting;}finally{starting=null;}},
-  async stop(){await connection?.close();plugin.notifyCollection?.();},
-  async refresh(accountId,runId){const ref=plugin.config.favoriteSyncLast;if(!accountId&&!ref)throw Error('还没有同步记录。');saved=await api({operation:'status',account_id:accountId||ref.accountId,run_id:runId||ref.runId});plugin.notifyCollection?.();return saved;},
-  get state(){return {active:!!connection&&!connection.closed&&(!connection.last||connection.last.run.state==='running'),code:connection?.closed?'':connection?.code||'',expires:connection?.expires,run:connection?.last?.run||saved?.run,projection:connection?.last?.projection||saved?.projection,error};}
+  async start(limit=defaultLimit(plugin.config)){
+   if(starting)return starting;
+   if(connection&&!connection.closed)return connection;
+   starting=(async()=>{error='';saved=null;unresolved.clear();connection=await listenSync({execute,limit,onChange:changed});changed();return connection;})();
+   try{return await starting;}finally{starting=null;}
+  },
+  copyCode(){const code=connection?.code;if(!code)throw Error('本次连接已结束。请重新开始同步。');require('electron').clipboard.writeText(code);},
+  async stop(){await connection?.close();},
+  async refresh(){const ref=plugin.config.favoriteSyncLast;if(!ref)throw Error('还没有同步记录。');saved=await api({operation:'status',account_id:ref.accountId,run_id:ref.runId});changed();return saved;},
+  get revision(){return revision;},
+  get state(){return {active:!!connection&&!connection.closed,code:connection?.code||'',limit:connection?.limit,expires:connection?.expires,
+    run:saved?.run||connection?.last?.run,pendingCount:plugin.config.favoriteSyncLast?.pendingCount||0,error};}
  };
 }
-function renderSync(parent,plugin,redraw){
+function renderSync(parent,plugin,draft,redraw,u){
  const host=plugin.Host.sync;if(!host)return;
- const doc=parent.ownerDocument,e=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;parent.append(n);return n;};
  const state=host.state;
- e('h3','从小红书同步');e('p','先在这里开启接收，再到浏览器的本人收藏页点击 MensLink 扩展。每次最多 30 条，保存标题和可见配文。').className='mla-muted';
- const act=async fn=>{try{await fn();plugin.favoriteSyncError='';}catch(err){plugin.favoriteSyncError=err.message;}redraw();};
- const button=(label,fn)=>{const b=e('button',label);b.type='button';b.className='mla-button';b.dataset.focus='sync-'+label;b.addEventListener('click',()=>void act(fn));return b;};
- if(!state.active)button('开启本次同步接收',()=>host.start());
- else{
-  e('p','接收已开启，有效 30 分钟。复制连接码后，在浏览器扩展里粘贴并确认范围。').className='mla-muted';
-  button('复制本次连接码',()=>require('electron').clipboard.writeText(host.state.code));
-  button('停止接收',()=>host.stop());
+ const limit=state.active?state.limit:defaultLimit(plugin.config);
+ const field=u.e(parent,'label',undefined,'mlf-sync-limit');
+ u.e(field,'span','本次最多同步');const select=u.e(field,'select');select.dataset.focus='favorite-limit';
+ select.setAttribute('aria-label','本次最多同步');select.disabled=state.active||!!draft.syncBusy;
+ for(const value of limits){const o=u.e(select,'option',value+' 条');o.value=String(value);}select.value=String(limit);
+ async function act(fn){if(draft.syncBusy)return;draft.syncBusy=true;draft.syncError='';redraw();try{await fn();}catch(e){draft.syncError=e.message;}finally{draft.syncBusy=false;redraw();}}
+ select.addEventListener('change',()=>act(async()=>{
+  const value=Number(select.value);if(!limits.includes(value))throw Error('同步条数无效。');
+  const previous=plugin.config.favoriteSyncLimit;plugin.config.favoriteSyncLimit=value;
+  try{await plugin.saveData(plugin.config);}catch(error){plugin.config.favoriteSyncLimit=previous;throw error;}
+ }));
+ const copy=()=>{host.copyCode();draft.copied=true;};
+ if(state.active){
+  const msg=u.e(parent,'p',state.run?.state==='running'?'正在从浏览器接收收藏。':(draft.copied?'连接码已复制。':'接收已开启。')+'在浏览器打开「我 → 收藏」，点击 MensLink 扩展，粘贴连接码并确认。','mla-muted');msg.setAttribute('role','status');
+ }else u.e(parent,'p','有配文的收藏整理成笔记，只有标题的留在待整理。','mla-muted');
+ const actions=u.e(parent,'div',undefined,'mlf-sync-actions');
+ if(!state.active){
+  const start=u.button(actions,'同步收藏',()=>act(async()=>{draft.copied=false;await host.start(limit);copy();}),draft.syncBusy);start.className+=' mod-cta';
+ }else{
+  if(!state.run)u.button(actions,'复制连接码',()=>act(copy),draft.syncBusy);
+  u.button(actions,'停止接收',()=>act(()=>host.stop()),draft.syncBusy);
  }
- if(plugin.config.favoriteSyncLast)button('查看最近一次同步结果',()=>host.refresh());
- const details=e('details');const summary=doc.createElement('summary');summary.textContent='首次使用：安装浏览器扩展';details.append(summary);const p=doc.createElement('p');p.className='mla-path';p.textContent='在 Chrome 或 Edge 的扩展管理页开启开发者模式，点击“加载已解压的扩展程序”，选择下列目录。扩展仅请求本机连接与小红书页面读取，不索取密码或 Cookie。';details.append(p);const location=doc.createElement('p');location.className='mla-path';location.textContent=require('node:path').join(plugin.config.candidateRoot||'', 'browser');details.append(location);
- if(state.run){const r=state.run;const states={running:'采集中',completed_observation:'已观察到页尾',partial:'部分完成',blocked:'等待本人操作',cancelled:'已停止',failed:'未完成'};const message=e('p',`本次：${states[r.state]||r.state} · 观察 ${r.observed_count} 条 · 配文 ${r.body_count} · 仅标题 ${r.title_count} · 总量未知${r.reason?' · '+({range_limit:'达到本次上限',no_progress:'滚动未出现新条目',page_end:'观察到页尾',page_changed:'页面变化',login_required:'需要登录',captcha_required:'需要验证',browser_closed:'连接已关闭',cancelled:'用户停止',failed:'运行错误'}[r.reason]||r.reason):''}`);message.className='mla-muted';message.setAttribute('role','status');if(r.state==='running'&&!state.active)e('p','上次运行未收到结束回执，可能是页面或宿主关闭。不会自动恢复访问；重新开启接收后手动发起，已保存条目会去重。').className='mla-muted';}
- if(state.projection?.failures?.length)e('p','部分卡片待写入，请到中栏“平台收藏”继续写入。').className='mlf-error';
- if(state.run?.caption_issues?.length){
-  const issues=e('details');const title=doc.createElement('summary');title.textContent='本次缺少配文的条目';issues.append(title);
-  for(const issue of state.run.caption_issues){const item=doc.createElement('p');
-   item.textContent=issue.title+' · '+({body_unavailable:'页面未提供可见配文',body_too_large:'配文超过本次上限',detail_timeout:'详情加载超时',detail_unavailable:'详情不可用'}[issue.reason]||'未取得配文');
-   item.className='mla-path';issues.append(item);}
- }
- if(state.error)e('p',state.error).className='mlf-error';
- if(plugin.favoriteSyncError)e('p',plugin.favoriteSyncError).className='mlf-error';
- e('hr');
+ if(state.run){
+  const r=state.run, reasons={range_limit:'达到本次数量',no_progress:'页面暂未出现新收藏',page_end:'已看到页尾',page_changed:'页面已变化',login_required:'请先登录小红书',captcha_required:'请在原页面完成验证',rate_limited:'平台提示访问频繁，请稍后重试',browser_closed:'连接已关闭',cancelled:'已停止',failed:'同步中断'};
+  const msg=u.e(parent,'p',`观察到 ${r.observed_count} 条，${r.body_count} 条有配文，${r.title_count} 条仅标题。`+(reasons[r.reason]||(!state.active&&r.state==='running'?'上次同步未收到结束回执。':'')),'mla-muted');msg.setAttribute('role','status');
+  if(r.caption_issues?.length){const issues=u.e(parent,'details',undefined,'mla-note-preview');u.e(issues,'summary','查看缺文原因');for(const issue of r.caption_issues)u.e(issues,'p',issue.title+' · '+({body_unavailable:'无可见配文',body_too_large:'配文超过上限',detail_timeout:'详情加载超时',detail_unavailable:'详情不可用'}[issue.reason]||'未取得配文'),'mla-path');}
+ }else if(!state.active&&plugin.config.favoriteSyncLast){u.button(parent,'查看上次同步',()=>act(()=>host.refresh()),draft.syncBusy).className+=' mla-link';}
+ if(state.pendingCount){const warning=u.e(parent,'p',`有 ${state.pendingCount} 条上次入队未完成。可在同步设置中查看历史收藏并重试。`,'mla-error');warning.setAttribute('role','status');}
+ if(state.error||draft.syncError){const error=u.e(parent,'p',draft.syncError||state.error,'mla-error');error.setAttribute('role','alert');}
 }
 module.exports={listenSync,createSyncHost,renderSync,EXTENSION_ID};

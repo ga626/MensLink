@@ -12,11 +12,12 @@
   function markdown(p) {return ["---","menslink_channel: dev","menslink_kind: "+(p.preview?"imported_text":"metadata_or_user_text"),"source_origin: "+JSON.stringify(p.path),...(p.raw_hash?["source_raw_sha256: "+p.raw_hash]:[]),"coverage: "+JSON.stringify(p.coverage),"agent_allowed: false","tags: [menslink-dev]","---","","# "+safeName(p.title),"","> 开发版 · "+(p.preview?"已读取原文件正文，确认生成前复核了文件变化":p.kind==="paste"?"用户主动粘贴的文字":"仅登记来源位置，尚无正文"),"","## 来源与整理","","原始位置见上方 source_origin 属性。原件保持原位。","","- 初始归档目录："+safeName(p.category),"- 覆盖："+p.coverage,"- Agent 使用：仅本地","","## 正文或摘录","",p.text || "尚无正文，不能据此总结原件内容。","","## 我的笔记","","在 Obsidian 中直接编辑这一节，写下你的理解。插件不会自动覆盖已有笔记。",""].join("\n");}
   function mount(container,options={}) {
     const doc=container.ownerDocument, state=options.state || createState(), host=options.host || {}; let disposed=false,drawing=false,signature="";let lastPage=null;
+    const viewSignature=()=>JSON.stringify(state)+((state.source==="平台收藏"&&options.sidebar)?":"+(host.sync?.revision||0):"");
     const root=doc.createElement("div");root.className="mla"+(options.embedded?" is-embedded":"");container.replaceChildren(root);
     const e=(p,t,c,text)=>{const n=doc.createElement(t);if(c)n.className=c;if(text!==undefined)n.textContent=text;p.append(n);return n;};
     function say(text){state.feedback=text;if(!disposed)feedback.textContent=text;}
     function button(p,text,fn,cls=""){const b=e(p,"button","mla-button "+cls,text);b.type="button";b.disabled=state.busy;b.dataset.focus="collect-button-"+text;b.addEventListener("click",()=>Promise.resolve().then(()=>{if(!state.busy||text==="取消本次操作")return fn();}).catch(err=>say(err.message || "操作未完成，请重试。")));return b;}
-    function input(p,label,value,fn,multi=false){const l=e(p,"label","mla-field");e(l,"span","",label);const n=e(l,multi?"textarea":"input","");n.value=value;n.disabled=state.busy;n.dataset.focus="collect-"+label;n.addEventListener("input",()=>{fn(n.value);signature=JSON.stringify(state);host.changed?.();});return n;}
+    function input(p,label,value,fn,multi=false){const l=e(p,"label","mla-field");e(l,"span","",label);const n=e(l,multi?"textarea":"input","");n.value=value;n.disabled=state.busy;n.dataset.focus="collect-"+label;n.addEventListener("input",()=>{fn(n.value);signature=viewSignature();host.changed?.();});return n;}
     function notice(p,title,text){const n=e(p,"div","mla-notice");e(n,"strong","",title);e(n,"p","",text);return n;}
     function tabs(p,values,current,fn){const bar=e(p,"div","mla-tabs");values.forEach(v=>{const b=button(bar,v,()=>fn(v),v===current?"is-active":"");b.setAttribute("aria-pressed",String(v===current));});}
     if(!options.embedded){const header=e(root,"header","mla-header"), title=e(header,"div","");e(title,"h2","","MensLink 整理助手");e(title,"p","","把资料整理进 Obsidian，回到笔记里使用。");e(header,"span","mla-dev","开发版");const links=e(root,"div","mla-actions mla-shortcuts");button(links,"打开收集仓库",()=>options.openCollection?.());button(links,"设置",()=>options.plugin?.openSettings());}
@@ -24,7 +25,7 @@
     function render(){
       if(disposed||drawing)return;drawing=true;
       const active=doc.activeElement,focus=root.contains(active)?active?.dataset?.focus:null,start=active?.selectionStart,end=active?.selectionEnd,scroll=body.scrollTop;
-      try{draw();signature=JSON.stringify(state);body.scrollTop=scroll;if(focus){const next=[...root.querySelectorAll("[data-focus]")].find(n=>n.dataset.focus===focus);next?.focus({preventScroll:true});if(typeof start==="number"&&["input","textarea"].includes(next?.tagName?.toLowerCase()))next.setSelectionRange?.(start,end);}host.changed?.();}finally{drawing=false;}
+      try{draw();signature=viewSignature();body.scrollTop=scroll;if(focus){const next=[...root.querySelectorAll("[data-focus]")].find(n=>n.dataset.focus===focus);next?.focus({preventScroll:true});if(typeof start==="number"&&["input","textarea"].includes(next?.tagName?.toLowerCase()))next.setSelectionRange?.(start,end);}host.changed?.();}finally{drawing=false;}
     }
     function draw(){
       nav.replaceChildren();body.replaceChildren();
@@ -44,9 +45,10 @@
     function importPage(){
       if(!host.collectItems){const flow=e(body,"ol","mla-steps");["选择资料","确认整理","在库中打开"].forEach((t,i)=>e(flow,"li",state.step===i?"is-current":"",t));}
       if(state.step===1){previewPage();return;}if(state.step===2){resultPage();return;}
-      if(host.collectItems)e(body,"p","mla-muted",state.source==="平台收藏"?"确认导入后，在中栏“平台收藏”查看。来源卡保存在 MensLink/收藏。":"加入后在中栏自动排队。完成的正文保存在 MensLink/收集/已整理。");
-      tabs(body,["电脑资料","网页链接","粘贴文字",...(options.plugin?.FavoritesUI?["平台收藏"]:[])],state.source,v=>{state.source=v;render();});
-      if(state.source==="平台收藏"&&options.plugin?.FavoritesUI){options.plugin.FavoritesUI.renderImport(body,options.plugin,state,render);return;}
+      if(host.collectItems&&state.source!=="平台收藏")e(body,"p","mla-muted","加入后在中栏自动排队。完成的正文保存在 MensLink/收集/已整理。");
+      tabs(body,["电脑资料","网页链接","粘贴文字",...(options.plugin?.FavoritesUI?["平台收藏"]:[])],state.source,v=>{state.source=v;if(v==="平台收藏"&&options.embedded&&!options.sidebar)return options.plugin.beginCollect();render();});
+      if(state.source==="平台收藏"&&options.plugin?.FavoritesUI){if(options.embedded&&!options.sidebar)button(body,"在右栏打开平台收藏",()=>options.plugin.beginCollect());
+        else options.plugin.FavoritesUI.renderImport(body,options.plugin,state,render);return;}
       if(state.source==="电脑资料"){
         const drop=e(body,"div","mla-drop");e(drop,"h3","","选择文件和文件夹");e(drop,"p","","可浏览 D 盘、E 盘，混合多选、跨目录追加。");const b=button(drop,state.operation==="pick"?"正在选择…":"浏览电脑资料",pick,"mod-cta");b.disabled=state.busy;e(drop,"p","mla-muted","也可从资源管理器拖入。点击“加入并整理”后读取所选范围。原件保留原位。");
         drop.addEventListener("dragover",ev=>{ev.preventDefault();drop.classList.add("is-dragging");});drop.addEventListener("dragleave",()=>drop.classList.remove("is-dragging"));
@@ -84,7 +86,7 @@
     button(actions,"查看连接状态",()=>options.plugin?.openSettings(),"mod-cta");
     button(actions,"回到收集仓库",()=>options.openCollection?.());
     }
-    const sync=()=>{if(signature!==JSON.stringify(state))render();};options.plugin?.collectionListeners?.add(sync);
+    const sync=()=>{if(signature!==viewSignature())render();};options.plugin?.collectionListeners?.add(sync);
     render();return {state,prepare,render,dispose(){disposed=true;options.plugin?.collectionListeners?.delete(sync);if(state.busy)host.cancelOperation?.(state.operation);root.remove();}};
   }
   // 双入口复用收集表单与真实提炼任务；切页保留表单，审阅集中在中栏。
@@ -108,7 +110,7 @@
     for(const[page,label]of[["import","收集资料"],["ai","AI 助手"]]){const b=e(nav,"button",label,"mla-button");b.type="button";b.dataset.focus="assistant-tab-"+page;b.addEventListener("click",()=>{if(state.busy||collectState.busy)return;state.page=page;render();});navButtons.push([page,b]);}
     const collectPane=e(root,"section",undefined,"mla-collect-pane");collectPane.setAttribute("aria-label","收集资料");
     const aiPane=e(root,"main",undefined,"mla-body mla-ai-pane");aiPane.setAttribute("aria-label","AI 助手");
-    const collection=mount(collectPane,{state:collectState,host:plugin.Host||{},plugin,embedded:true,onCollected:()=>{plugin.collectionAdding=false;plugin.notifyCollection();}});
+    const collection=mount(collectPane,{state:collectState,host:plugin.Host||{},plugin,embedded:true,sidebar:true,onCollected:()=>{plugin.collectionAdding=false;plugin.notifyCollection();}});
     function scope(){
       const paths=state.scope==="current"?(plugin.refinementContextPath?[plugin.refinementContextPath]:[]):[...new Set(plugin.collectionEntries.filter(x=>x.state==="organized"&&plugin.collectionSelection.has(x.id)).flatMap(x=>x.note_paths||[]))];
       return {kind:"selection",paths,label:state.scope==="current"?"当前笔记":"仓库所选笔记",includeReports:!!kinds[state.action],distillation:!!kinds[state.action]};

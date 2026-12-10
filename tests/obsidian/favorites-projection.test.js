@@ -41,6 +41,8 @@ function setup(initialCards, {ackFailures = 0, checkFailure = null} = {}) {
     const card = cards.find(card => card.id === request.id);
     assert.ok(card, "请求必须指向已确认的收藏");
     assert.equal(request.card_version, card.card_version);
+    if (request.operation === "get") return {card:structuredClone(card)};
+    if (request.operation === "enqueue") return {entry:{input:{favorite:{account:request.account,id:card.id,card_version:card.card_version}}}};
     if (request.operation === "check") {
       if (checkFailure) throw Object.assign(Error(checkFailure), {code:checkFailure});
       return {ready:true};
@@ -76,85 +78,47 @@ test("更新来源区逐字保留尾部我的笔记，再合并同版本保持�
   assert.equal((merged.match(/## 我的笔记/g) || []).length, 1);
 });
 
-test("来源区人工修改时停止更新，假 Vault 原文件及我的笔记保留且不 ACK", async () => {
-  const old = favorite();
-  const edited = mergeCard(null, old).replace("首次导入的合成配文", "人工修改来源区") + "\n人工尾注\n";
-  const updated = favorite({body:"第二版合成配文", card_version:"b".repeat(64), previous_version:old.card_version});
-  assert.throws(() => mergeCard(edited, updated), /来源区已被修改/);
-  const s = setup([updated]);
-  s.seed(old, edited);
-  const result = await s.host.retry("本人");
-  assert.equal(result.written, 0);
-  assert.equal(result.failures.length, 1);
-  assert.match(result.failures[0].message, /来源区已被修改/);
-  assert.equal(s.contents.get(old.note_path), edited);
-  assert.deepEqual(s.writes, []);
-  assert.equal(s.requests.some(request => request.operation === "ack"), false);
-  assert.equal(s.host.busy, false);
+function input(card){return {favorite:{account:"本人",id:card.id,card_version:card.card_version,source_id:card.source_id,revision_id:card.revision_id,note_path:card.note_path,has_body:!!card.body}};}
+
+test("旧版来源卡同版本核对不改文件，下一版更新保留人工段落",()=>{
+  const card=favorite(),notes="\n## 我的笔记\n\n[[笔记]]\n",old=managed(card,1)+notes;
+  assert.equal(mergeCard(old,card),old);
+  const newer=favorite({card_version:"b".repeat(64),previous_version:card.card_version,body:"新的正文"});
+  assert.equal(mergeCard(old,newer),managed(newer)+notes);
 });
 
-test("ACK 失败后重建 host 再试：同版本不重写、不重复建卡，并保留中途新增笔记", async () => {
-  const card = favorite();
-  const s = setup([card], {ackFailures:1});
-  const first = await s.host.retry("本人");
-  assert.equal(first.written, 0);
-  assert.equal(first.failures.length, 1);
-  assert.match(first.failures[0].message, /ACK 中断/);
-  assert.equal(s.files.size, 1);
-  assert.deepEqual(s.writes.map(write => write.operation), ["create"]);
-  const withNotes = s.contents.get(card.note_path) + "\nACK 中断后的人工批注 😀\n";
-  s.contents.set(card.note_path, withNotes);
-  const restoredHost = s.restart();
-  const second = await restoredHost.retry("本人");
-  assert.deepEqual(second, {written:1, failures:[], cancelled:false});
-  assert.equal(s.files.size, 1);
-  assert.deepEqual(s.writes.map(write => write.operation), ["create"]);
-  assert.equal(s.contents.get(card.note_path), withNotes);
-  assert.equal(s.cards[0].pending, false);
-  assert.equal(s.requests.filter(request => request.operation === "ack").length, 2);
-  assert.ok(s.events.indexOf("check") < s.events.indexOf("create"));
-  assert.equal(s.host.busy, false);
+test("来源区人工修改会停止文章写入，保留人工文字，不能 ACK",async()=>{
+  const old=favorite(),edited=mergeCard(null,old).replace(old.body,"人工修改来源区")+"\n人工尾注\n";
+  const card=favorite({body:"第二版合成配文",card_version:"b".repeat(64),previous_version:old.card_version});
+  const s=setup([card]);s.seed(old,edited);
+  await assert.rejects(s.host.projectArticle(input(card),()=>false),/来源区已被修改/);
+  assert.equal(s.contents.get(old.note_path),edited);assert.deepEqual(s.writes,[]);
+  assert.equal(s.requests.some(r=>r.operation==="ack"),false);
 });
 
-test("list 后发生撤销：check 拒绝即停止，不能创建目录或卡片，也不能 ACK", async () => {
-  const card = favorite({withdrawn:false});
-  const s = setup([card], {checkFailure:"source_withdrawn"});
-  const result = await s.host.retry("本人");
-  assert.equal(result.written, 0);
-  assert.equal(result.failures.length, 1);
-  assert.match(result.failures[0].message, /source_withdrawn|撤销/);
-  assert.equal(s.files.size, 0);
-  assert.deepEqual(s.writes, []);
-  assert.equal(s.events.includes("ensureFolder"), false);
-  assert.deepEqual(s.requests.map(request => request.operation), ["list", "check"]);
-  assert.equal(s.host.busy, false);
+test("正文已写入而 ACK 中断，重启后核对原文并保留人工批注",async()=>{
+  const card=favorite(),s=setup([card],{ackFailures:1});
+  await assert.rejects(s.host.projectArticle(input(card),()=>false),/ACK 中断/);
+  const withNotes=s.contents.get(card.note_path)+"\nACK 中断后的人工批注 😀\n";s.contents.set(card.note_path,withNotes);
+  const output=await s.restart().projectArticle(input(card),()=>false);
+  assert.equal(output.source_id,card.source_id);assert.equal(output.revision_id,card.revision_id);assert.equal(output.indexed,true);
+  assert.equal(s.contents.get(card.note_path),withNotes);assert.deepEqual(s.writes.map(w=>w.operation),["create"]);
+  assert.equal(s.cards[0].pending,false);assert.equal(s.requests.filter(r=>r.operation==="ack").length,2);
 });
 
-test("第一张卡完成后取消会保留其余 pending，再次继续只写剩余卡片", async () => {
-  const first = favorite();
-  const otherId = "0000000000000000000000b2";
-  const second = favorite({id:otherId, title:"第二张合成收藏",
-    url:"https://www.xiaohongshu.com/explore/" + otherId,
-    note_path:first.note_path.replace(first.id, otherId)});
-  const s = setup([first, second]);
-  const api = s.processing.favorites;
-  s.processing.favorites = async request => {
-    const result = await api(request);
-    if (request.operation === "ack" && request.id === first.id) s.host.cancel();
-    return result;
-  };
-  const stopped = await s.host.retry("本人");
-  assert.deepEqual(stopped, {written:1, failures:[], cancelled:true});
-  assert.equal(s.files.has(first.note_path), true);
-  assert.equal(s.files.has(second.note_path), false);
-  assert.deepEqual(s.cards.map(card => card.pending), [false, true]);
-  const retained = s.contents.get(first.note_path);
-  s.processing.favorites = api;
-  const resumed = await s.host.retry("本人");
-  assert.deepEqual(resumed, {written:1, failures:[], cancelled:false});
-  assert.equal(s.files.size, 2);
-  assert.deepEqual(s.writes, [{operation:"create", path:first.note_path}, {operation:"create", path:second.note_path}]);
-  assert.equal(s.contents.get(first.note_path), retained);
-  assert.ok(s.cards.every(card => !card.pending));
-  assert.equal(s.host.busy, false);
+test("版本读回后发生撤销，不能创建目录、写卡或 ACK",async()=>{
+  const card=favorite(),s=setup([card],{checkFailure:"source_withdrawn"});
+  await assert.rejects(s.host.projectArticle(input(card),()=>false),/source_withdrawn/);
+  assert.deepEqual(s.events,["get","check"]);assert.equal(s.files.size,0);
+});
+
+test("手动继续旧版未写入收藏：取消后保留余下标题待办，重复恢复不建第二份",async()=>{
+  const first=favorite({body:""}),other="0000000000000000000000b2";
+  const second={...first,id:other,title:"第二个标题",url:first.url.replace(first.id,other),note_path:first.note_path.replace(first.id,other)};
+  const s=setup([first,second]),api=s.processing.favorites;
+  s.processing.favorites=async request=>{const result=await api(request);if(request.operation==="ack"&&request.id===first.id)s.host.cancel();return result;};
+  const stopped=await s.host.retry("本人");assert.deepEqual(stopped,{written:1,queued:0,awaitingBody:1,failures:[],cancelled:true});
+  assert.deepEqual(s.cards.map(c=>c.pending),[false,true]);const retained=s.contents.get(first.note_path);
+  const resumed=await s.host.retry("本人");assert.equal(resumed.written,1);assert.deepEqual(resumed.failures,[]);assert.equal(s.contents.get(first.note_path),retained);
+  assert.deepEqual(s.writes.map(w=>w.path),[first.note_path,second.note_path]);assert.ok(s.cards.every(c=>!c.pending));
 });

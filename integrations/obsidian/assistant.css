@@ -15,3 +15,21 @@
 .mla ::selection{background:var(--background-modifier-active-hover,#e7dff7)}.mla ::placeholder{color:var(--mla-muted);opacity:1}.mla-body::-webkit-scrollbar{width:5px}.mla-body::-webkit-scrollbar-thumb{background:var(--mla-line);border-radius:4px}@media(prefers-reduced-motion:no-preference){.mla .mla-button{transition:background-color 120ms ease-out}}
 .mla-workbench .mla-body{padding:16px;scrollbar-gutter:stable}.mla-workbench .mla-field{margin:12px 0}.mla-workbench .mla-actions{margin-top:12px}.mla-workbench .mla-button{max-width:100%;overflow-wrap:anywhere}.mla-workbench .mla-field textarea{min-height:100px}.mla-workbench progress{display:block;width:100%;margin:12px 0 8px;accent-color:var(--mla-accent)}.mla-workbench summary{cursor:pointer;font-size:12px;overflow-wrap:anywhere}.mla-workbench .mla-workbench-tools{margin-top:24px;padding-top:16px;border-top:1px solid var(--mla-line)}.mla-workbench .mla-capabilities{margin-top:20px;padding-top:16px;border-top:1px solid var(--mla-line)}.mla-workbench .mla-error{color:var(--text-error);overflow-wrap:anywhere}.mla-workbench .mla-status{font-weight:600}.mla-workbench details>.mla-path{max-height:160px;overflow:auto}
 .mla [hidden]{display:none!important}.mla-shortcuts{padding:0 16px 12px;margin-top:12px;flex-shrink:0}.mla-header,.mla-nav{flex-shrink:0}.mla-collect-pane{flex:1;min-height:0;overflow:hidden}.mla-collect-pane>.mla{height:100%}.mla-selection-label{display:flex;gap:10px;flex:1;min-width:0}.mla-selection-label>div{min-width:0}.mla-selection>.mla-button{flex-shrink:0;min-height:30px;font-size:12px}.mla .mla-field input,.mla .mla-field textarea{caret-color:var(--mla-accent)}.mla .mla-button:disabled{cursor:default}.mla-workbench .mla-drop{padding:16px 12px}.mla-workbench .mla-drop .mla-button{margin:8px auto}.mla-workbench .mla-drop p{margin:6px 0}
+
+/* 平台切换和配置只占一行，详情沿用右栏的原生控件。 */
+.mlf-platform { min-width: 0; }
+.mlf-platform-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--mla-line); }
+.mlf-platform-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.mla .mlf-platform-tabs .mla-button, .mla .mlf-platform-tool { background: transparent; border: 0; color: var(--mla-muted); }
+.mla .mlf-platform-tabs .mla-button { border-radius: 0; border-bottom: 2px solid transparent; }
+.mla .mlf-platform-tabs [aria-pressed="true"] { border-bottom-color: var(--mla-accent); color: var(--text-normal); font-weight: 600; }
+.mla .mlf-platform-tool { min-width: 32px; padding: 4px; }
+.mlf-platform-tool[aria-label="同步设置"] { margin-inline-start: auto; }
+.mlf-platform-tool svg { width: 16px; height: 16px; }
+.mlf-sync-limit, .mlf-settings-heading, .mlf-sync-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.mlf-sync-limit { margin-block: 12px 8px; }
+.mlf-sync-actions { margin-top: 12px; }
+.mlf-settings-heading { justify-content: space-between; }
+.mlf-platform .mlf-settings-option { margin: 8px 8px 0 0; }
+.mlf-install { margin-block: 12px 4px; }
+.mlf-platform .mla-error { overflow-wrap: anywhere; }

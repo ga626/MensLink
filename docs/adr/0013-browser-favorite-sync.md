@@ -1,15 +1,23 @@
-# 小红书浏览器同步试点
+# ADR 0013 小红书浏览器同步与收集队列
 
-采用 Manifest V3 扩展读取本人显式打开的收藏页。本机会话由浏览器持有。Obsidian 按需打开随机回环端口，通过单次连接码接收有限的观察批次，再走现有 .NET CLI、SQLite 和 Vault API。获得正式收藏 API 后可另加读取入口。
+采用 Manifest V3 扩展读取本人显式打开的收藏页，账号会话保留在浏览器。Obsidian 通过随机回环端口接收有界观察批次，由现有 .NET CLI、SQLite 和 Vault API 保存。右栏负责发起同步，已有收集队列负责整理，文章与历史来源卡共用一份文件。未来获准的其他平台可提供自己的读取器；当前 B 站只预留右栏标签。
 
-扩展请求活动标签、脚本执行、本机连接和可选小红书权限。检查本人入口及收藏标签后，按用户选定的 5、15 或 30 条上限滚动、按 ID 去重，并在临时标签读取匹配详情的可见标题及配文。页面链接查询参数只用于浏览器导航。登录、验证码和可识别限流提示会停止。停滞、范围上限或页面变化保留已有结果。缺项不删本地归属。
+## 一次同步的范围
 
-接收端只在回环地址开放，允许固定扩展来源，校验 256 位连接码和账号、运行及条数。扩展 ID 由公开 manifest key 派生；实际边界是单次连接码及范围检查。接收端关闭或到期后不能接收新批次。浏览器直接关闭时可停止接收或等待到期；宿主异常退出可能留下未收到结束回执的记录。手动重新发起时按 ID 去重。
+用户在右栏选择 5、15 或 30 条后启动一次接收。接收端核对回环地址、固定扩展来源、256 位连接码及有效时间。扩展的 `scope` 请求先取得本轮条数，须有有效连接码。扩展再核对本人账号、收藏标签和列表顶部，向用户显示账号与范围，待用户确认后提交 `begin`。接收端要求 `begin.limit` 等于创建连接时的条数。条数可记住，连接码限一轮、最长 30 分钟。新候选应配套使用其扩展与插件。
 
-`favorite-sync --data-root ROOT --request -` 从 stdin 读取 JSON，操作为 `begin/batch/finish/status/list`。必需字段 `operation/vault_root/account_id`，可选 `run_id/batch_id/rows/reason/limit/caption_issue`。账户 ID 是 24 位十六进制，本地使用 `小红书:<id>` 范围。旧 TSV 账号不被认领，已绑定范围拒绝 TSV 修改。每轮上限 30 个不同 ID、300 批、30 分钟，每批最多 5 条，每范围最多 200 轮。批序从 1 递增，重复序号和相同摘要重放不重复保存。单条仅标题批次可附缺文原因。
+扩展按平台 ID 去重，用临时标签读取可见标题及配文。导航查询参数只用于浏览器。登录、验证码、限流提示或身份变化会停止。到达条数、滚动停滞或无明确页尾时保留已观察结果。只有观察到明确页尾才记 `completed_observation`，分母仍未知。计数表示本轮读到的文字层，与历史累计和文章写入状态分别记录。关闭浏览器后按已接收批次处理，当时未提交的数据须由用户另开一轮。
 
-`favorite_sync_runs` 与 `favorite_sync_batches` 增建前创建数据库快照。观察、来源、修订和计数在同一 SQLite 事务提交，之后通过 Vault 写卡及 ACK；未完成写卡保留 pending。空文或不同片段不覆盖已有配文，原文明确扩展时可以补长。撤销与旧固定引用沿用原约束。浏览器配文标为 `browser_visible_text/native_text_partial`，仅标题标为 `title_metadata/title_only`。默认仅本地，MCP 保持只读。
+## 持久化与文章
 
-只有观察到明确页尾才记 `completed_observation`，所有运行分母仍未知。计数表示本轮取得的文字层，与库内累计和写卡结果独立。回退使用成套旧候选和数据副本，另行核对新增 Markdown 与撤销状态。
+`favorite-sync --data-root ROOT --request -` 接受 `begin/batch/finish/status/list`，要求 `vault_root/account_id`，依操作带 `run_id/batch_id/rows/reason/limit/caption_issue`。平台账号 ID 为 24 位十六进制，本地范围为 `小红书:<id>`。既有 TSV 使用独立账号备注。每轮上限 30 个不同 ID、300 批、30 分钟，每批最多 5 条，每范围最多 200 轮。相同批序及摘要支持重放。新增 `favorite_sync_runs` 与 `favorite_sync_batches` 前创建数据库快照。
 
-真实网页结构、浏览器首次授权以及账号数据覆盖待本人试点。见[操作说明](../user/platform-favorites.md)和[状态页](../../project_status/current.md)。
+当前插件发送 `batch` 或 TSV `favorites.commit` 时携带 `enqueue:true`，同一 SQLite 事务提交观察、来源、不可变文字修订以及引用它的 `collection_items`。事务返回 `entries` 供宿主建现有队列任务。一个账号的一个平台笔记 ID 对应一个稳定来源，一个来源对应一个队列条目。队列只保存引用与 `has_body`，整理时读取实际来源文字。正文随后由 Vault API 写到原 `note_path`，读回核对后才 ACK。`collection_jobs` 记录整理进度；`favorite_cards.pending` 记录文件是否已核对，两者可处于不同状态。
+
+有文字时保存可读文章，只有标题时保留待补项。两者均可检索已取得的文字。后续同范围的观察可以在同一来源上补全配文。空文或不相容的片段保留旧配文，明确扩展旧文时才补长。不根据本轮缺项撤销本地归属。配文标记 `browser_visible_text/native_text_partial`，仅标题标记 `title_metadata/title_only`。图片 OCR、字幕和视频转写不在试点范围。来源默认仅本地，撤销后禁止检索、固定引用和后续写卡。
+
+文件支持 `menslink-favorite v1/v2`。新文章用 v2，把配文放在标题下，来源链接和“我的笔记”随文保存。读取 v1 并复核摘要、卡版本和人工尾注，同版本原样保留，后续版本更新时才转成 v2。仓库按分类分组时依次采用人工覆盖、已有分类、本地规则命中值，无命中时待分类。手工分类更新队列条目，保留原文、文件路径、修订和平台专辑。
+
+## 兼容与验证
+
+既有 CLI 调用缺省 `enqueue=false`，仍返回原响应形状，新来源可由 `favorites.enqueue` 加入仓库。已入队来源的引用随修订同步。原队列、来源 ID 与固定引用继续可读。回退需配套旧程序、数据库和对应 Vault 副本，另行核对新增 Markdown 与撤销。自动化覆盖合成样本上的本机接收、条数限制、CLI 批次重放、入队与版本保护；真实账号首次授权、实际页面内容及账号覆盖须单独现场验证。详见[操作说明](../user/platform-favorites.md)、[实现合同](../reference/implemented-contract.md)和[状态页](../../project_status/current.md)。

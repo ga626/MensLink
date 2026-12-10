@@ -16,15 +16,24 @@ function bodyText(text){
   if(body.includes("## 正文或摘录"))body=body.split("## 正文或摘录")[1].split("## 我的笔记")[0];
   return body.trim();
 }
+function suggestCategory(name,text,rules){
+  const content=(name+"\n"+text).toLowerCase();
+  for(const line of String(rules||"").split(/\r?\n/)){
+    const parts=line.split(/[:：]/);
+    if(parts.length!==2||!parts[0].trim())continue;
+    if(parts[1].split(/[,，|]/).some(word=>word.trim()&&content.includes(word.trim().toLowerCase())))
+      return parts[0].trim().slice(0,60);
+  }
+  return "";
+}
 function localItem(file,text,task){
   const body=bodyText(text), lines=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x && !/^(#|>|```)/.test(x));
-  const rules=task.rules.split(/\r?\n/).map(line=>line.split(/[:：]/)).filter(x=>x.length===2);
-  const rule=rules.find(([,words])=>words.split(/[,，|]/).some(w=>w.trim() && (file.path+"\n"+body).toLowerCase().includes(w.trim().toLowerCase())));
-  const category=(rule?.[0] || "未分类").trim().slice(0,60);
+  const suggestion=suggestCategory(file.path,body,task.rules);
+  const category=suggestion||"未分类";
   const quote=(lines.join("\n")||body).slice(0,1600);
   const experience=lines.filter(line=>/问题|原因|教训|经验|措施|结果|建议|验证|失败|避免|应该|必须|确认|回滚/.test(line)).slice(0,6).join("\n").slice(0,1200);
   return {path:file.path,sha256:hash(text),quote,category,tags:["menslink"],
-    reason:rule?"命中你填写的关键词规则；请复核分类。":"未命中分类规则，保留为未分类。",
+    reason:suggestion?"命中你填写的关键词规则；请复核分类。":"未命中分类规则，保留为未分类。",
     candidate:task.action==="experience" && experience ? {id:"exp-"+hash(file.path).slice(0,12),text:experience,version:hash(experience),status:"candidate"}:null};
 }
 function reportBody(task){
@@ -335,4 +344,4 @@ function createRefinementHost(plugin,{TFile,processing,checked,ensureFolder,sett
   }
   plugin.register(()=>api.dispose());return api;
 }
-module.exports={createRefinementHost,localItem,reportBody,markdown,validPath,excluded,hash,labels,states};
+module.exports={createRefinementHost,suggestCategory,localItem,reportBody,markdown,validPath,excluded,hash,labels,states};

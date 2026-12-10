@@ -2,7 +2,7 @@ namespace MensLink.Core;
 
 public sealed record FavoriteSyncRequest(string Operation, string VaultRoot, string AccountId,
     string? RunId = null, int? BatchId = null, FavoriteRow[]? Rows = null, string? Reason = null,
-    int Limit = 30, string? CaptionIssue = null);
+    int Limit = 30, string? CaptionIssue = null, bool Enqueue = false);
 
 public sealed record FavoriteCaptionIssue(string Id, string Title, string Reason);
 

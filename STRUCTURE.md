@@ -1,8 +1,8 @@
 # 工程结构
 
-浏览器同步试点：`integrations/browser` 保存 Chrome/Edge 扩展，`integrations/obsidian/favorite-sync.js` 提供临时回环接收，`FavoriteSync.cs` 和 `Catalog.FavoriteSync.cs` 管理运行及批次。见[同步合同](docs/adr/0013-browser-favorite-sync.md)。
+浏览器同步由 `integrations/browser` 的 Chrome/Edge 扩展发现收藏并读可见配文。`integrations/obsidian/favorite-sync.js` 创建限时回环接收并锁定用户选择的条数，`FavoriteSync.cs` 和 `Catalog.FavoriteSync.cs` 管理有界运行、批次与重放。见[同步合同](docs/adr/0013-browser-favorite-sync.md)。
 
-收藏清单增量：`FavoriteSheet.cs` 校验严格 UTF-8 TSV、字段与稳定笔记 ID；`Catalog.Favorites.cs` 在 `favorite_cards` / `favorite_previews` / `favorite_evidence` 保存范围、预览、待写状态及文字覆盖，复用 Catalog 修订与检索。`favorites.js` 经 CLI 预览确认并通过 Vault API 写卡、核对与 ACK，`favorites-legacy.js` 只在明确选择的旧目录按文件名匹配阻断。标题/配文先事务入库，再生成保留人工尾注的卡片；不套用普通文件队列，不连接平台账号。见 [ADR 0012](docs/adr/0012-local-favorite-import.md)与[操作说明](docs/user/platform-favorites.md)。
+右栏 `favorites.js` 提供平台切换、设置、清单预览和历史卡恢复。`FavoriteSheet.cs` 校验 TSV，`favorites-legacy.js` 对用户选择的旧目录检查同名卡。`Catalog.Favorites.cs` 在同一 SQLite 事务保存收藏、Catalog 修订及 `collection_items` 引用。`collection.js` 和 `collection-queue.js` 复用仓库进度及分类，按当前卡版本读配文。`favorites.js` 在原路径写入一篇 Markdown、保留人工尾注并核对 ACK。B 站目前只提供预留标签。见[清单设计](docs/adr/0012-local-favorite-import.md)及[使用说明](docs/user/platform-favorites.md)。
 
 原件位置增量：`CollectionRelinkContracts.cs` / `CollectionRelinkStore.cs` 经CLI管理入口实现单文件预览、字节核对和位置确认，保留首次路径锚点、来源修订与历史任务；中栏详情复用既有表单。见 [ADR 0011](docs/adr/0011-confirmed-source-relink.md)。
 

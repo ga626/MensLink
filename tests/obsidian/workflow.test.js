@@ -255,3 +255,26 @@ test("搜索展示折叠生成属性但保留完整证据，正文中相同语�
   all=render(hit);assert(all.filter(n=>n.className==="mlc-excerpt").every(n=>n.textContent===hit.excerpt));
  }
 });
+
+test("待整理的收藏单独分组，只有标题时去右栏补正文",async()=>{
+ const {root,plugin,mounted,find}=collectionSurface();
+ const favorite={id:"fav",revision:1,created_at:"2026-12-10",note_paths:[],input:{kind:"favorite",name:"仅有标题的收藏",path:"https://www.xiaohongshu.com/explore/example",favorite:{has_body:false}}};
+ plugin.collectionEntries.push(favorite);
+ plugin.prototypeState.favorites={platform:"bilibili",view:"history"};
+ let opened=0;plugin.beginCollect=async()=>{opened++;};mounted.render();
+ assert(nodes(root).some(n=>n.tag==="h2"&&n.textContent==="平台收藏 · 1"));
+ const tabs=nodes(root).find(n=>n.tag==="nav"&&n["aria-label"]==="整理进度");assert.doesNotMatch(text(tabs),/平台收藏/);
+ const row=nodes(root).find(n=>n.tag==="article"&&n.dataset.id==="fav");assert.match(text(row),/等待补正文/);assert.doesNotMatch(text(row),/开始整理/);
+ await find("补正文").events.click();assert.equal(opened,1);assert.equal(plugin.prototypeState.source,"平台收藏");assert.equal(plugin.prototypeState.favorites.platform,"xiaohongshu");assert.equal(plugin.prototypeState.favorites.view,"");
+});
+
+test("收藏按规则分类，用户可以改名，刷新列表保留未提交的输入",async()=>{
+ const {root,plugin,mounted,find,listeners}=collectionSurface("organized");
+ const entry={id:"fav",revision:7,created_at:"2026-12-10",note_paths:[],input:{kind:"favorite",name:"一篇带配文的收藏",path:"https://www.xiaohongshu.com/explore/example",category:"待整理",favorite:{has_body:true}}};
+ plugin.collectionEntries=[entry];plugin.collectionPrefs.group="category";
+ plugin.CollectionQueue.latest=()=>({state:"completed",payload:{stage:"已整理",attempt:1,created_at:entry.created_at,outputs:[{path:"MensLink/收藏/原笔记.md",suggested_category:"操作方法"}]}});
+ const requests=[];plugin.Host={async collection(request){requests.push(request);return {entries:[{...entry,revision:8,input:{...entry.input,category_override:request.category}}]};}};plugin.setCollection=snapshot=>{plugin.collectionEntries=snapshot.entries;};
+ mounted.render();assert(nodes(root).some(n=>n.tag==="h2"&&n.textContent==="操作方法 · 1"));await find(entry.input.name).events.click();
+ const edit=()=>nodes(root).find(n=>n.dataset.focus==="favorite-category-fav");assert.equal(edit().value,"操作方法");edit().value="烘焙笔记";edit().events.input();for(const listener of listeners)listener();assert.equal(edit().value,"烘焙笔记");
+ await find("确认分类").events.click();assert.deepEqual(requests,[{operation:"favorite-category",id:"fav",expected_revision:7,category:"烘焙笔记"}]);assert(nodes(root).some(n=>n.tag==="h2"&&n.textContent==="烘焙笔记 · 1"));
+});

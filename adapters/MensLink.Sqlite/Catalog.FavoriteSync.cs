@@ -17,6 +17,7 @@ public sealed partial class Catalog
     public object FavoriteSync(FavoriteSyncRequest request)
     {
         if (request.Operation is not ("begin" or "batch" or "finish" or "status" or "list") ||
+            (request.Enqueue && request.Operation != "batch") ||
             string.IsNullOrWhiteSpace(request.VaultRoot) || !Path.IsPathFullyQualified(request.VaultRoot) ||
             request.Limit is < 1 or > FavoriteSyncRules.MaxItems)
             throw new ContractException("invalid_argument");
@@ -101,6 +102,7 @@ public sealed partial class Catalog
         string digest = FavoriteHash(request.CaptionIssue == null
             ? Wire.Serialize(rows!)
             : Wire.Serialize(new { rows, request.CaptionIssue }));
+        if (request.Enqueue) digest = FavoriteHash("enqueue:" + digest);
         string? replayHash = Scalar(c, tx, "SELECT payload_hash FROM favorite_sync_batches WHERE run_id=$run AND batch_id=$batch",
             ("$run", request.RunId!), ("$batch", request.BatchId!.Value));
         if (replayHash != null)
@@ -109,6 +111,12 @@ public sealed partial class Catalog
             var ids = rows!.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
             // 重试只取回当前卡片状态，不回退较新版本、不重复计数或复活撤销来源。
             var replayCards = FavoriteCards(c, tx, scope).Where(x => ids.Contains(x.Id)).ToArray();
+            if (request.Enqueue)
+            {
+                // Replaying a receipt cannot recreate an entry that the user removed in the meantime.
+                var existing = replayCards.Where(card => !card.Withdrawn).Select(card => FindFavoriteEntry(c,tx,card.SourceId)).OfType<CollectionEntry>();
+                return new { run = state.Run, cards = replayCards, account, entries=existing.ToArray() };
+            }
             return new { run = state.Run, cards = replayCards, account };
         }
         if (state.Run.State != "running") throw new ContractException("favorite_sync_finished");
@@ -125,7 +133,7 @@ public sealed partial class Catalog
             var prior = current.SingleOrDefault(x => x.Id == row.Id);
             if (prior?.Withdrawn == true) throw new ContractException("source_withdrawn");
             var card = ProposeFavoriteCard(row, group.Select(x => x.Album), prior, scope, preserveBody: true);
-            if (prior?.Pending == true && prior.CardVersion != card.CardVersion) throw new ContractException("favorite_changed");
+            if (prior?.Pending == true && prior.CardVersion != card.CardVersion && !(card.Body.Length > 0 && CanReplaceUnwrittenTitle(c,tx,vault,prior))) throw new ContractException("favorite_changed");
             proposed.Add(card);
         }
         ValidateFavoriteCapacity(current, proposed);
@@ -139,8 +147,9 @@ public sealed partial class Catalog
             ObservedCount = observedIds.Length, BodyCount = bodyIds.Length, TitleCount = observedIds.Length - bodyIds.Length,
             LastBatchId = request.BatchId.Value, UpdatedAt = now.ToString("O"), CaptionIssues = issues.Values.ToArray() } };
         SaveFavoriteSyncRun(c, tx, state);
+        var entries = UpdateFavoriteEntries(c,tx,cards,account,request.Enqueue);
         tx.Commit();
-        return new { run = state.Run, cards, account };
+        return request.Enqueue ? new { run=state.Run, cards, account, entries } : new { run=state.Run, cards, account };
     }
 
     private static void SaveFavoriteSyncRun(SqliteConnection c, SqliteTransaction tx, FavoriteSyncState state) =>

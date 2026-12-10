@@ -58,7 +58,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     await app.workspace.revealLeaf(leaf);
     return file.path;
   }
-  const queue=require("./collection-queue").createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,openNote:relative=>{allowed.add(relative);return openNote(relative);}});
+  const queue=require("./collection-queue").createCollectionQueue(plugin,{TFile,processing,checked,ensureFolder,projectFavorite:(input,interrupted)=>favorites.projectArticle(input,interrupted),verifyFavorite:input=>favorites.verifyArticle(input),openNote:relative=>{allowed.add(relative);return openNote(relative);}});
   async function publish(plans, options={}) {
     if(publishing)throw Error("上一批仍在生成，请稍候。");if(!Array.isArray(plans)||plans.length<1||plans.length>100)throw Error("每批请选择 1–100 项。");
     for(const p of plans){checked(p.target);if(typeof p.markdown!=="string"||p.markdown.length>1000000)throw Error("单份内容过大，请缩小范围。");}
@@ -78,7 +78,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     }catch(err){const retained=items.map(x=>x.path).join("、");throw Error(err.message+(retained?"；已生成的文件保留，可在文件树查看："+retained:""));}
     finally{publishing=false;}
   }
-  const favorites=require("./favorites").createFavoritesHost(plugin,{TFile,processing,checked,ensureFolder,openNote:relative=>{allowed.add(relative);return openNote(relative);}});
+  const favorites=require("./favorites").createFavoritesHost(plugin,{TFile,processing,checked,ensureFolder,queue,openNote:relative=>{allowed.add(relative);return openNote(relative);}});
   plugin.register(()=>favorites.cancel());
   return {
     ...require("./organization-host").createOrganizationHost(plugin,{TFile,checked,createNote,ensureFolder,processing}),
@@ -102,7 +102,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
       plugin.setCollection?.(result);await queue.start(added);await plugin.openCollection?.();return result;
     },
     async openCollectedNote(entry){for(const note of entry.note_paths||[]){checked(note);allowed.add(note);}if(!entry.note_paths?.length)throw Error("尚未生成整理笔记，请先选择整理。");return openNote(entry.note_paths[0]);},
-    async openSource(entry){const x=entry.input;if(x.kind==="file"){const info=describePath(x.path);if(!info.isFolder&&!/\.(md|txt|pdf|png|jpe?g|gif|webp|mp3|wav|mp4|webm|csv|xlsx)$/i.test(info.path))throw Error("此类型不直接启动，请在资源管理器中打开。");const error=await require("electron").shell.openPath(info.path);if(error)throw Error("无法打开原件，请检查文件是否仍在原位置。");}else if(x.kind==="url"){const url=new URL(x.path);if(!["http:","https:"].includes(url.protocol))throw Error("链接不可用。");await require("electron").shell.openExternal(url.href);}else throw Error("粘贴文字没有独立原件，可整理后查看笔记。");},
+    async openSource(entry){const x=entry.input;if(x.kind==="favorite")return favorites.original({id:x.favorite.id,url:x.path});if(x.kind==="file"){const info=describePath(x.path);if(!info.isFolder&&!/\.(md|txt|pdf|png|jpe?g|gif|webp|mp3|wav|mp4|webm|csv|xlsx)$/i.test(info.path))throw Error("此类型不直接启动，请在资源管理器中打开。");const error=await require("electron").shell.openPath(info.path);if(error)throw Error("无法打开原件，请检查文件是否仍在原位置。");}else if(x.kind==="url"){const url=new URL(x.path);if(!["http:","https:"].includes(url.protocol))throw Error("链接不可用。");await require("electron").shell.openExternal(url.href);}else throw Error("粘贴文字没有独立原件，可整理后查看笔记。");},
     cancelOperation(operation){if(operation==="favorites_write"){favorites.cancel();return;}picker.cancel();if(!["pick","collect"].includes(operation))processing.cancel();},
     async prepareItems(items){
       const local=items.filter(x=>!x.kind);

@@ -1,12 +1,11 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MensLink 收藏同步</title><link rel="stylesheet" href="runner.css"><main>
 <h1>同步小红书收藏</h1><p class="muted">开发版 · 将本人当前收藏页的标题和可见配文保存到本机 Obsidian。</p>
-<ol><li>在 Obsidian 的「平台收藏」中开启接收，并复制连接码。</li><li>在原标签登录本人账号，打开「我 → 收藏」，保持在页面顶部。</li><li>检查页面后，确认本次范围并开始。</li></ol>
+<ol><li>在 Obsidian 右栏的「平台收藏」选条数，点「同步收藏」复制本次连接码。</li><li>在原标签登录本人账号，打开「我 → 收藏」，保持在页面顶部。</li><li>检查页面后，确认本次范围并开始。</li></ol>
 <label for="pair">本次连接码</label><input id="pair" type="password" autocomplete="off" spellcheck="false" placeholder="从 Obsidian 复制粘贴">
 <button id="inspect">检查当前收藏页</button><p id="scope" role="status">尚未检查页面。</p>
-<label for="limit">本次最多读取</label><select id="limit"><option value="5">5 条</option><option value="15">15 条</option><option value="30">30 条</option></select>
 <label class="check"><input id="consent" type="checkbox">我确认这是本人的收藏页，允许按所选条数读取标题和可见配文，保存到本机。</label>
 <div class="actions"><button id="start" disabled>开始本次同步</button><button id="stop" disabled>停止</button></div>
 <p class="muted">同步会自动滚动原收藏页，并临时打开一个详情标签。过程中请保持页面和此窗口打开。只有点击开始才采集；重开不会自动运行。图片、视频和字幕不在本次范围内。</p>
 <p id="status" role="status" aria-live="polite">等待开始。</p><details><summary>查看本次逐项结果</summary><ol id="items"></ol></details>
-<p class="muted">登录、验证码、页面变化或长时间没有新条目时停止。已保存卡片保留，缺文字项下次可重访。总量未知，不表示收藏已全部取完。</p>
+<p class="muted">登录、验证码、页面变化或长时间没有新条目时停止。有配文的条目进入整理队列，缺少配文的留在待整理。总量未知，不表示收藏已全部取完。</p>
 </main><script src="page.js"></script><script src="runner.js"></script></html>

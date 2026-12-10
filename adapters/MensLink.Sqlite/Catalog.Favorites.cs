@@ -40,7 +40,8 @@ public sealed partial class Catalog
 
     public object Favorites(FavoriteRequest request)
     {
-        if (request.Operation is not ("preview" or "commit" or "list" or "ack" or "check") ||
+        if (request.Operation is not ("preview" or "commit" or "list" or "ack" or "check" or "get" or "enqueue") ||
+            (request.Enqueue && request.Operation != "commit") ||
             string.IsNullOrWhiteSpace(request.VaultRoot) || !Path.IsPathFullyQualified(request.VaultRoot) ||
             string.IsNullOrWhiteSpace(request.Account) || request.Account.Length > 80 || request.Account.Any(char.IsControl))
             throw new ContractException("invalid_argument");
@@ -63,19 +64,28 @@ public sealed partial class Catalog
             Scalar(c,tx,"SELECT name FROM sqlite_master WHERE name='favorite_sync_runs'") != null &&
             Scalar(c,tx,"SELECT id FROM favorite_sync_runs WHERE scope=$scope LIMIT 1",("$scope",scope)) != null)
             throw new ContractException("favorite_sync_scope_reserved");
-        var current = FavoriteCards(c,tx,scope);
-        if(request.Operation=="list") return new { cards=current };
-        if(request.Operation is "ack" or "check")
+        if(request.Operation is "ack" or "check" or "get" or "enqueue")
         {
-            var card=current.SingleOrDefault(x=>x.Id==request.Id)??throw new ContractException("favorite_changed");
+            string json = Scalar(c,tx,"SELECT payload FROM favorite_cards WHERE scope=$scope AND id=$id",
+                ("$scope",scope),("$id",request.Id??"")) ?? throw new ContractException("favorite_changed");
+            var card = Wire.Parse<FavoriteCard>(json);
             if(card.CardVersion!=request.CardVersion) throw new ContractException("favorite_changed");
             // Publication ACK is local bookkeeping, never permission to revive a withdrawn source.
             if(Scalar(c,tx,"SELECT withdrawn FROM sources WHERE id=$id",("$id",card.SourceId))=="1")
                 throw new ContractException("source_withdrawn");
             if(request.Operation=="check") return new {ready=true};
+            if(request.Operation=="get") return new {card};
+            if(request.Operation=="enqueue")
+            {
+                var entry = EnqueueFavorite(c, tx, card, request.Account.Trim(), FindFavoriteEntry(c,tx,card.SourceId));
+                tx.Commit();
+                return new {entry};
+            }
             SaveFavoriteCard(c,tx,scope,card with {PreviousVersion=card.CardVersion,Pending=false});
             tx.Commit();return new {acknowledged=true};
         }
+        var current = FavoriteCards(c,tx,scope);
+        if(request.Operation=="list") return new { cards=current };
         FavoritePreview? preview=null;
         string file;
         if(request.Operation=="commit")
@@ -99,7 +109,7 @@ public sealed partial class Catalog
             var card=ProposeFavoriteCard(row,group.Select(x=>x.Album),prior,scope);
             string body=card.Body, coverage=card.Coverage, version=card.CardVersion;
             if(prior!=null&&Scalar(c,tx,"SELECT withdrawn FROM sources WHERE id=$id",("$id",prior.SourceId))=="1") errors.Add($"{row.Title} 的检索已撤销，不能通过再次导入恢复。");
-            if(prior?.Pending==true&&prior.CardVersion!=version) errors.Add($"{row.Title} 上一次写卡尚未完成，请先在平台收藏中继续写入。");
+            if(prior?.Pending==true&&prior.CardVersion!=version&&!(card.Body.Length>0 && CanReplaceUnwrittenTitle(c,tx,vault,prior))) errors.Add($"{row.Title} 上一次写卡尚未完成，请先在平台收藏中继续写入。");
             proposed.Add(card);
             actions.Add(new {id=row.Id,title=row.Title,body=card.Body,albums=card.Albums,category=card.Category,note_path=card.NotePath,action=prior==null?"新增":prior.CardVersion==version?"已存在":body!=prior.Body?"补充或更新文字":"更新资料",coverage});
         }
@@ -120,7 +130,63 @@ public sealed partial class Catalog
         if(errors.Count>0)throw new ContractException("favorite_conflict");
         var output=PersistFavoriteCards(c,tx,scope,proposed,"imported_native_text");
         Run(c,tx,"DELETE FROM favorite_previews WHERE scope=$scope",("$scope",scope));
-        tx.Commit();return new {cards=output};
+        var entries = UpdateFavoriteEntries(c,tx,output,request.Account.Trim(),request.Enqueue);
+        tx.Commit(); return request.Enqueue ? new {cards=output,entries} : new {cards=output};
+    }
+
+    // A title that is already visible in the inbox can acquire its first body before a file is projected.
+    // A file actually on disk (including a write interrupted before ACK) keeps the old merge/version guard.
+    private static bool CanReplaceUnwrittenTitle(SqliteConnection c, SqliteTransaction tx, string vault, FavoriteCard prior)
+    {
+        if (prior.Body.Length != 0 || prior.PreviousVersion != null || FindFavoriteEntry(c,tx,prior.SourceId) is not { } entry)
+            return false;
+        if (entry.Input.Favorite?.CardVersion != prior.CardVersion || CollectionQueueStore.IsActive(c,tx,entry.Id)) return false;
+        string path = CatalogRules.NoteFile(vault,prior.NotePath);
+        return !File.Exists(path) && !Directory.Exists(path);
+    }
+
+    private static CollectionEntry? FindFavoriteEntry(SqliteConnection c, SqliteTransaction tx, string sourceId)
+    {
+        if (Scalar(c,tx,"SELECT name FROM sqlite_master WHERE type='table' AND name='collection_items'") is null) return null;
+        using var command = Command(c,tx,"SELECT id,payload,created_at,revision,state,note_paths FROM collection_items WHERE identity_key=$key");
+        command.Parameters.AddWithValue("$key", "favorite:" + sourceId);
+        using var row = command.ExecuteReader();
+        return row.Read() ? new CollectionEntry(row.GetString(0), Wire.Parse<CollectionInput>(row.GetString(1)),
+            row.GetString(2), row.GetInt64(3), row.GetString(4), Wire.Parse<string[]>(row.GetString(5))) : null;
+    }
+
+    private static CollectionEntry[] UpdateFavoriteEntries(SqliteConnection c, SqliteTransaction tx, IEnumerable<FavoriteCard> cards, string account, bool enqueue)
+    {
+        var entries = new List<CollectionEntry>();
+        foreach (var card in cards)
+        {
+            var prior = FindFavoriteEntry(c,tx,card.SourceId);
+            if (enqueue || prior is not null) entries.Add(EnqueueFavorite(c,tx,card,account,prior));
+        }
+        return entries.ToArray();
+    }
+
+    private static CollectionEntry EnqueueFavorite(SqliteConnection c, SqliteTransaction tx, FavoriteCard card, string account, CollectionEntry? prior)
+    {
+        var reference = new CollectionFavorite(account, card.Id, card.CardVersion, card.SourceId, card.RevisionId, card.NotePath, card.Body.Length > 0);
+        var input = new CollectionInput(Wire.Slice(card.Title,150), card.Url, Kind:"favorite",
+            Category: string.IsNullOrEmpty(card.Category) ? "待整理" : card.Category, Favorite:reference, CategoryOverride:prior?.Input.CategoryOverride);
+        if (prior is not null)
+        {
+            if (prior.Input == input) return prior;
+            if (CollectionQueueStore.IsActive(c,tx,prior.Id)) throw new ContractException("collection_changed");
+            var changed = prior with { Input=input, Revision=prior.Revision+1, State="collected" };
+            Run(c,tx,"UPDATE collection_items SET payload=$payload,revision=$revision,state='collected' WHERE id=$id",
+                ("$payload",Wire.Serialize(input)),("$revision",changed.Revision),("$id",changed.Id));
+            return changed;
+        }
+        Run(c,tx,CollectionStore.Schema);
+        if (int.Parse(Scalar(c,tx,"SELECT COUNT(*) FROM collection_items")!) >= CollectionRules.MaxEntries)
+            throw new ContractException("collection_limit");
+        var entry = new CollectionEntry(Guid.NewGuid().ToString(),input,DateTimeOffset.UtcNow.ToString("O"),1,"collected",[]);
+        Run(c,tx,"INSERT INTO collection_items VALUES($id,$key,$payload,$at,1,'collected','[]')",
+            ("$id",entry.Id),("$key","favorite:"+card.SourceId),("$payload",Wire.Serialize(input)),("$at",entry.CreatedAt));
+        return entry;
     }
 
     private static FavoriteCard ProposeFavoriteCard(FavoriteRow row, IEnumerable<string> incomingAlbums,

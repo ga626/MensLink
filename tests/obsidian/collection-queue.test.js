@@ -1,6 +1,7 @@
 "use strict";
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),{spawnSync}=require("node:child_process");
 const {createCollectionQueue,hash}=require("../../integrations/obsidian/collection-queue");
+const {createFavoritesHost}=require("../../integrations/obsidian/favorites");
 const repo=path.resolve(__dirname,"../.."),runtime=process.env.DOTNET_ROOT||path.join(repo,"local/toolchains/dotnet"),cli=process.env.MENSLINK_SELECTION_CLI||path.join(repo,"apps/MensLink.Cli/bin/Debug/net10.0/menslink.dll");
 function setup(t){
  const root=fs.mkdtempSync(path.join(repo,"local/queue-check-")),base=path.join(root,"vault"),data=path.join(root,"data");fs.mkdirSync(base);
@@ -8,14 +9,19 @@ function setup(t){
  call("init");class TFile{constructor(p){this.path=p;}get stat(){const s=fs.statSync(path.join(base,this.path));return {size:s.size,mtime:s.mtimeMs};}}
  const files=new Map(),notes=()=>[...files.keys()].filter(x=>x.startsWith("MensLink/收集/已整理"));
  const vault={getMarkdownFiles:()=>[...files.values()],adapter:{getBasePath:()=>base},getAbstractFileByPath:p=>files.get(p),async read(f){return fs.readFileSync(path.join(base,f.path),"utf8");},async create(p,text){fs.mkdirSync(path.dirname(path.join(base,p)),{recursive:true});fs.writeFileSync(path.join(base,p),text,{flag:"wx"});const f=new TFile(p);files.set(p,f);return f;},async process(f,fn){fs.writeFileSync(path.join(base,f.path),fn(await this.read(f)));},async delete(f){fs.unlinkSync(path.join(base,f.path));files.delete(f.path);}};
- const processing={refinement:async x=>call("refinement",x),memory:async x=>call("memory",x),catalog:async x=>call("catalog",x),queue:async x=>call("collection-queue",x),collection:async x=>call("collection",x),prepare:async paths=>call("prepare-selection",{paths}),verify:async sources=>call("verify-selection",{sources})};
+ const processing={favorites:async x=>call("favorites",x),refinement:async x=>call("refinement",x),memory:async x=>call("memory",x),catalog:async x=>call("catalog",x),queue:async x=>call("collection-queue",x),collection:async x=>call("collection",x),prepare:async paths=>call("prepare-selection",{paths}),verify:async sources=>call("verify-selection",{sources})};
  const plugin={app:{vault},config:{},register:()=>{},notifyCollection:()=>{},setCollection:s=>plugin.entries=s.entries,refreshCollection:async()=>{plugin.entries=call("collection",{operation:"list"}).entries;}};
- const make=()=>createCollectionQueue(plugin,{TFile,processing,checked:p=>assert.ok(p.startsWith("MensLink/")),ensureFolder:async p=>fs.mkdirSync(path.join(base,p),{recursive:true}),openNote:async p=>assert.ok(files.has(p))});
+ let favorites;
+ const make=()=>{
+  const dependencies={TFile,processing,checked:p=>assert.ok(p.startsWith("MensLink/")),ensureFolder:async p=>fs.mkdirSync(path.join(base,p),{recursive:true}),openNote:async p=>assert.ok(files.has(p))};
+  const queue=createCollectionQueue(plugin,{...dependencies,projectFavorite:(input,stop)=>favorites.projectArticle(input,stop),verifyFavorite:input=>favorites.verifyArticle(input)});
+  favorites=createFavoritesHost(plugin,{...dependencies,queue});return queue;
+ };
  let host=make();t.after(async()=>{host.dispose();await host.waitIdle();fs.rmSync(root,{recursive:true,force:true});});
  async function add(input){const entries=call("collection",{operation:"add",items:[input]}).entries;plugin.entries=entries;return entries.find(x=>x.input.path===input.path);}
  async function seed(name,text){const full=path.join(root,name);fs.mkdirSync(path.dirname(full),{recursive:true});fs.writeFileSync(full,text);return add({name:path.basename(name),path:full,kind:"file",is_folder:false});}
  const paste=(text="真实接口合成正文",suffix="1")=>add({name:"合成摘录"+suffix,path:"paste:"+suffix,kind:"paste",text});
- return {root,base,call,processing,plugin,vault,files,notes,add,seed,paste,make,TFile,get host(){return host;},async restart(){host.dispose();await host.waitIdle();host=make();await host.init();return host;}};
+ return {root,base,call,processing,plugin,vault,files,notes,add,seed,paste,make,TFile,get favorites(){return favorites;},get host(){return host;},async restart(){host.dispose();await host.waitIdle();host=make();await host.init();return host;}};
 }
 async function until(fn){const end=Date.now()+20000;while(!fn()){if(Date.now()>end)throw Error("队列未在限定时间完成");await new Promise(r=>setTimeout(r,10));}}
 
@@ -184,4 +190,75 @@ test("后台完成后原件已变，发布前拒绝旧暂存",async t=>{
  s.processing.wakeWorker=()=>{s.call("collection-worker");fs.writeFileSync(entry.input.path,"后台准备后的新正文");};
  await s.host.start([entry]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"failed");assert.equal(s.notes().length,0);assert.equal(s.call("status").source_count,0);
  assert.equal(s.host.latest(entry.id).payload.failures[0].code,"changed_since_preview");
+});
+
+
+test("收藏在浏览器批次丢回执后补全文字，暂停后回放、重开、更新只保留同一来源和文章",async t=>{
+ const s=setup(t),accountId="0000000000000000000000aa",id="0000000000000000000000bb";
+ const sync=(operation,fields)=>s.call("favorite-sync",{operation,vault_root:s.base,account_id:accountId,...fields});
+ const {run}=sync("begin",{limit:5});
+ const batch=(n,body)=>sync("batch",{enqueue:true,run_id:run.run_id,batch_id:n,rows:[{id,title:"合成收藏笔记",url:"https://www.xiaohongshu.com/explore/"+id,body,album:"合成专辑",category:""}]});
+ const receive=r=>s.favorites.receive(r.cards,r.account,r.entries);
+ const lost=batch(1,""); // 持久化成功，模拟扩展没有收到回复，宿主也未写卡。
+ const entry=lost.entries[0],dest=lost.cards[0].note_path;
+ assert.equal(currentEntry(s,entry.id).state,"collected");assert.equal(await s.host.start([entry]),0);
+ assert.equal(s.host.tasks.length,0);assert.equal(s.files.has(dest),false);
+ await s.host.all("pause");
+ const text="合成配文的第一段😀\n\n配置步骤与正文唯一标记",initial=batch(2,text);
+ const first=await receive(initial);assert.equal(first.queued,1);assert.deepEqual(first.failures,[]);
+ const replay=await receive(batch(2,text));assert.equal(replay.queued,0);assert.equal(s.host.tasks.length,1);
+ assert.equal(s.host.latest(entry.id).state,"paused");assert.equal(s.files.has(dest),false);
+ await s.restart();assert.equal(s.host.latest(entry.id).state,"paused");await s.host.all("resume");await s.host.waitIdle();
+ let task=s.host.latest(entry.id);assert.equal(task.state,"completed",JSON.stringify(task.payload.failures));
+ const output=task.payload.outputs[0],old=s.call("catalog",{operation:"search",query:"正文唯一标记"}).hits[0];
+ assert.equal(output.path,dest);assert.equal(output.indexed,true);assert.equal(output.suggested_category,"操作方法");
+ assert.equal(output.source_id,old.source_id);assert.equal(output.revision_id,old.revision_id);assert.equal(currentEntry(s,entry.id).state,"organized");
+ assert.match(await s.vault.read(s.files.get(dest)),/合成配文的第一段😀\n\n配置步骤与正文唯一标记/);
+ const annotation="\n人工批注：保留 [[链接]] 😀\n";await s.vault.process(s.files.get(dest),old=>old+annotation);
+ // 即使重复投递的是原先“collected”的回执，也不能创建第二项任务。
+ assert.equal((await receive(initial)).queued,0);assert.equal(s.host.tasks.length,1);
+ const updated=batch(3,text+"\n\n新增的一段"),second=await receive(updated);assert.equal(second.queued,1);await s.host.waitIdle();
+ task=s.host.latest(entry.id);assert.equal(task.state,"completed",JSON.stringify(task.payload.failures));
+ const saved=await s.vault.read(s.files.get(dest));assert.ok(saved.includes("新增的一段"));assert.ok(saved.endsWith(annotation));
+ assert.equal(task.payload.outputs[0].source_id,old.source_id);assert.notEqual(task.payload.outputs[0].revision_id,old.revision_id);
+ assert.deepEqual([...s.files.keys()],[dest]);assert.deepEqual(currentEntry(s,entry.id).note_paths,[dest]);assert.equal(s.call("status").source_count,1);
+ const fetched=s.call("catalog",{operation:"fetch",source_id:old.source_id,revision_id:old.revision_id,chunk_id:old.chunk_id}).hit;
+ assert.equal(fetched.citation,old.citation);assert.ok(fetched.excerpt.includes("正文唯一标记"));assert.equal(s.host.tasks.length,2);
+});
+
+test("TSV 收藏走同一队列，停止和 ACK 中断后的回放都由用户决定何时重试",async t=>{
+ const s=setup(t),id="0000000000000000000000cc",account="合成清单",sheet=path.join(s.root,"favorites.tsv");
+ const write=body=>fs.writeFileSync(sheet,`笔记ID\t标题\t配文\n${id}\t合成清单收藏\t${body}\n`);
+ async function ingest(){const preview=await s.favorites.preview(sheet,account,"");return s.favorites.confirm(sheet,account,preview,"");}
+ write("");const link=await ingest();assert.equal(link.awaitingBody,1);assert.equal(link.queued,0);assert.equal(s.host.tasks.length,0);
+ const [entry]=s.call("collection",{operation:"list"}).entries,dest=entry.input.favorite.note_path;
+ assert.equal(entry.state,"collected");assert.equal(s.files.has(dest),true);
+ await s.host.all("pause");write("合成文字与普通段落");assert.equal((await ingest()).queued,1);
+ await s.host.control(s.host.latest(entry.id).id,"stop");await s.host.all("resume");assert.equal((await ingest()).queued,0);
+ assert.equal(s.host.latest(entry.id).state,"stopped");assert.equal(currentEntry(s,entry.id).state,"collected");
+ const original=s.processing.favorites;
+ let dropped=false;s.processing.favorites=async req=>{const result=await original(req);if(req.operation==="ack"&&!dropped){dropped=true;throw Error("合成确认响应丢失");}return result;};
+ await s.host.start([currentEntry(s,entry.id)]);await s.host.waitIdle();assert.equal(s.host.latest(entry.id).state,"failed");assert.equal(dropped,true);
+ await s.vault.process(s.files.get(dest),text=>text+"\n合成手工备注\n");assert.equal((await ingest()).queued,0);
+ await s.restart();await s.host.start([currentEntry(s,entry.id)]);await s.host.waitIdle();
+ const final=s.host.latest(entry.id);assert.equal(final.state,"completed",JSON.stringify(final.payload.failures));assert.equal(final.payload.outputs[0].suggested_category,"");
+ const saved=await s.vault.read(s.files.get(dest));assert.match(saved,/合成文字与普通段落/);assert.ok(saved.endsWith("\n合成手工备注\n"));
+ assert.equal(currentEntry(s,entry.id).state,"organized");assert.equal(s.call("status").source_count,1);assert.equal((await ingest()).queued,0);
+});
+
+
+test("收藏进入已整理前核对落盘文件，遗失文章不能冒充成功",async t=>{
+ const s=setup(t),account="合成核对",sheet=path.join(s.root,"verified.tsv");
+ fs.writeFileSync(sheet,"笔记ID\t标题\t配文\n0000000000000000000000dd\t合成落盘检查\t已索引的合成正文\n");
+ const preview=await s.favorites.preview(sheet,account,"");
+ const original=s.processing.collection,dest=preview.rows[0].note_path;let retained;
+ s.processing.collection=async request=>{
+  if(request.operation==="list"&&s.files.has(dest)&&!retained){const file=s.files.get(dest);retained=await s.vault.read(file);await s.vault.delete(file);}
+  return original(request);
+ };
+ await s.favorites.confirm(sheet,account,preview,"");await s.host.waitIdle();
+ const [entry]=s.call("collection",{operation:"list"}).entries;assert.equal(entry.state,"collected");
+ assert.equal(s.host.latest(entry.id).payload.failures[0].code,"favorite_note_changed");assert.equal(s.files.has(dest),false);
+ await s.vault.create(dest,retained);await s.host.start([entry]);await s.host.waitIdle();
+ assert.equal(s.host.latest(entry.id).state,"completed");assert.equal(currentEntry(s,entry.id).state,"organized");
 });

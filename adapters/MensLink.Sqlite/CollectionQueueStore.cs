@@ -5,6 +5,17 @@ namespace MensLink.Sqlite;
 
 public sealed class CollectionQueueStore(string root)
 {
+    internal static bool IsActive(SqliteConnection c, SqliteTransaction tx, string collectionId)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='collection_jobs'";
+        if (cmd.ExecuteScalar() is null) return false;
+        cmd.CommandText = "SELECT 1 FROM collection_jobs WHERE collection_id=$id AND state NOT IN ('completed','failed','stopped') LIMIT 1";
+        cmd.Parameters.AddWithValue("$id", collectionId);
+        return cmd.ExecuteScalar() is not null;
+    }
+
     public CollectionQueueSnapshot Execute(CollectionQueueRequest request)
     {
         string db = Path.Combine(Path.GetFullPath(root), "catalog.sqlite");
@@ -61,6 +72,16 @@ public sealed class CollectionQueueStore(string root)
                         confirmed.Transaction = tx; confirmed.CommandText = "SELECT payload FROM collection_items WHERE id=$id";
                         confirmed.Parameters.AddWithValue("$id", request.CollectionId);
                         var input = Wire.Parse<CollectionInput>((string?)confirmed.ExecuteScalar() ?? throw new ContractException("collection_changed"));
+                        if (input.Favorite is not null)
+                        {
+                            if (!request.Payload.TryGetProperty("input", out var supplied)
+                                || Wire.Parse<CollectionInput>(supplied.GetRawText()) != input)
+                                throw new ContractException("outside_scope");
+                            confirmed.CommandText = "SELECT revision_id FROM sources WHERE id=$id AND withdrawn=0";
+                            confirmed.Parameters["$id"].Value = input.Favorite.SourceId;
+                            if ((string?)confirmed.ExecuteScalar() != input.Favorite.RevisionId)
+                                throw new ContractException("favorite_changed");
+                        }
                         if (input.IdentityPath is not null)
                         {
                             if (!request.Payload.TryGetProperty("input", out var taskInput)) throw new ContractException("outside_scope");

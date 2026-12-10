@@ -126,9 +126,9 @@ Catalog事务增加 `source_publications` 表（source/revision、collection、o
 
 `backup --data-root … --request -`提供create/list/verify及restore-copy（id、target_root）。仅数据库一致快照；SHA和完整性核对；只恢复不存在的新目录，不激活、不覆盖当前库，所有活动任务暂停且暂存取消。原件、Vault、配置和账号不在覆盖内，完整普通用户恢复仍待完成。
 
-## 2026-12-09：本地小红书收藏清单
+## 小红书收藏、来源卡与整理队列
 
-这是本地 TSV 导入合同。入口为右侧“收集资料 → 平台收藏”和中栏“平台收藏”；账号在线同步、B 站、图片/视频解析、远端取消收藏对账和旧卡迁移尚未实现。预览每页 30 条，确认处理全部预览项；中栏每页 50 条，最后查看/确认的账号备注存于本机插件配置。使用方式见[收藏清单说明](../user/platform-favorites.md)，取舍与回退见 [ADR 0012](../adr/0012-local-favorite-import.md)。本文不声明本次编译、安装或宿主验收已经通过。
+本节记录 2026-12-09 本地清单及 12-10 统一入队合同。右侧“收集资料 → 平台收藏 → 小红书”的同步设置收纳 TSV 预览、确认和历史卡；中栏“外部输入”展示队列。预览每页 30 条，确认处理全部预览项；历史列表每页 50 条。B 站预留标签，账号在线读取试点目前只实现小红书。使用方式见[平台收藏说明](../user/platform-favorites.md)，历史取舍见 [ADR 0012](../adr/0012-local-favorite-import.md)。
 
 ### 管理接口
 
@@ -137,8 +137,10 @@ Catalog事务增加 `source_publications` 表（source/revision、collection、o
 | operation | 其他请求字段 | 返回和作用 |
 |---|---|---|
 | `preview` | `path`：选定 TSV 文件位置 | `{token, rows, duplicates, errors}`；无错误才返回 token，不创建来源或卡片 |
-| `commit` | `token`，可选 `path`（若提供须等于预览位置） | `{cards}`；复核文件及库状态后，整批事务保存收藏与 Catalog 文本，待插件写卡 |
+| `commit` | `token`，可选 `path`（须等于预览位置）、`enqueue` | `{cards}`，`enqueue:true` 时返回 `{cards,entries}`。复核基线后整批事务保存；插件据此开始整理或等待正文 |
 | `list` | 无 | `{cards}`；仅返回该 Vault/账号备注范围，包含派生 `withdrawn` 状态 |
+| `get` | `id, card_version` | `{card}`，返回该范围当前未撤销的指定版本 |
+| `enqueue` | `id, card_version` | `{entry}`，将该版本加入现有收集仓库，或返回原有条目 |
 | `check` | `id, card_version` | `{ready:true}`；插件每次写卡前复核身份、版本与未撤销，不修改完成状态 |
 | `ack` | `id, card_version` | `{acknowledged:true}`；版本及撤销复核后置 `pending=false, previous_version=card_version`；不直接读取或写入 Vault |
 
@@ -170,9 +172,9 @@ Catalog事务增加 `source_publications` 表（source/revision、collection、o
 
 预览 token 存在 SQLite，绑定 scope、文件位置、原始 SHA-256、当前范围所有卡片及 `policy_epoch` 基线，有效期 30 分钟。同范围新的成功预览替换旧 token。确认重读文件并核对基线；旧 ACK、其他提交或撤销造成基线变化即拒绝。预览不创建可检索来源或 Markdown，但可触发增表前数据库快照、表迁移和预览记录保存。
 
-确认持有 writer 锁，并在单个 SQLite 事务内保存卡片、不可变修订、片段、索引和覆盖标记，删除本范围预览；任何冲突不部分提交。标题/配文的索引先提交，再由插件逐卡 `check → Vault 创建/更新 → 读回核对 → ack`。数据库和 Vault 不构成原子事务；`pending` 只能在正常写卡流程核对后视为完成。已有 pending 卡若收到不同新版本，要求先处理上次写卡；同版本重放可继续。
+确认持有 writer 锁，并在单个 SQLite 事务内保存卡片、不可变修订、片段、索引和覆盖标记，删除本范围预览；任何冲突不部分提交。标题/配文的索引先提交，再由插件逐卡 `check → Vault 创建/更新 → 读回核对 → ack`。数据库和 Vault 不构成原子事务；`pending` 只能在正常写卡流程核对后视为完成。已有 pending 卡收到不同版本时，通常要求先处理上次写卡。同版本重放可继续。例外为已入队、从未 ACK、无活动整理任务且目标文件和目录都不存在的纯标题卡：取得配文可安全更新。
 
-卡片以 `menslink-favorite v1` 标记固定来源区，包含 ID、`card_version` 与来源区摘要；结束标记后的“我的笔记”尾部逐字保留。更新要求现有来源区摘要正确，且版本为本次版本或最近 ACK 的 `previous_version`。同版本内容一致不重复写；来源区人改、目标占用和版本不匹配拒绝更新。已经 ACK 过的卡片若目标文件消失，按可能被移动/删除处理并停止，不自动在旧位置再建一张。
+新卡用 `menslink-favorite v2` 标记固定来源区，兼容读取 v1，包含 ID、`card_version` 与来源区摘要；结束标记后的“我的笔记”尾部逐字保留。更新要求现有来源区摘要正确，且版本为本次版本或最近 ACK 的 `previous_version`。同版本的 v1/v2 内容一致时原样保留，下一次来源版本更新用 v2 展示标题、配文和来源链接；来源区人改、目标占用和版本不匹配拒绝更新。已经 ACK 过的卡片若目标文件消失，按可能被移动/删除处理并停止，不自动在旧位置再建一张。
 
 插件取消只停止后续卡片，当前单次写入可能完成；已提交的数据库与已生成文件保留。重开后从 `list` 的 pending 显式恢复，重写前再次检查撤销；未实现常驻收藏 worker 或自动恢复写卡。常见错误包括 `favorite_preview_expired`、`changed_since_preview`、`favorite_changed`、`favorite_conflict`、`source_withdrawn`、`favorite_row_limit`、`favorite_columns_invalid`、`favorite_quotes_invalid`，路径/编码错误沿用 Core。
 
@@ -186,7 +188,7 @@ Catalog事务增加 `source_publications` 表（source/revision、collection、o
 | `favorite_previews` | `token TEXT PRIMARY KEY, scope TEXT, payload TEXT, created_at INTEGER` | 预览计划与秒级创建时间；payload 含 `path/hash/baseline/ids` |
 | `favorite_evidence` | `revision_id TEXT PRIMARY KEY REFERENCES revisions(id), text_kind TEXT, coverage TEXT` | 为固定修订保留实际文字层和覆盖标记 |
 
-补表前创建一致数据库快照，建表事务保留既有数据，数据库/协议标识不变。CLI 调用 `Catalog`，插件不直写 SQLite；无新增依赖。现有普通文件 `collection_jobs` 和 `source_publications` 不承担收藏身份或写卡状态。
+补表前创建一致数据库快照，建表事务保留既有数据，数据库/协议标识不变。CLI 调用 `Catalog`，插件不直写 SQLite；无新增依赖。`collection_jobs` 保存共享整理队列的任务及结果，收藏本文版本和文件 ACK 仍归收藏卡。收藏不经普通文件 `source_publications` 再发布。
 
 仅标题索引为标题自身，命中 `text_kind=title_metadata, coverage=title_only`；有配文索引为 `标题 + \n\n + 配文`，命中 `imported_native_text/native_text_partial`。专辑、分类、卡片说明与“我的笔记”不进入该来源索引。有配文不等于图片、视频、评论或完整教程已取得。标题或配文变化生成/选择相应不可变修订，仅专辑/分类更新可复用修订。固定引用与 Unicode code point 定位不变，历史 excerpt 与 coverage 保持原修订；结果 `title` 是来源当前标题元数据。
 
@@ -196,4 +198,14 @@ Catalog事务增加 `source_publications` 表（source/revision、collection、o
 
 旧卡检查由插件在预览和确认时执行，只扫描用户指定的库内相对目录，按 `xhs-{24位ID}.md` 文件名匹配；不读正文、不全库搜索。隐藏目录、库根、MensLink 工作目录与链接不接受，最多枚举 20000 项；匹配本批任意 ID 即阻断整批确认，不迁移、覆盖或自动认领。未选择目录不证明旧卡不存在。
 
-开发版浏览器同步使用独立的 `favorite-sync` 管理命令接收观察批次，复用上面的卡片、修订和写卡 ACK。协议、迁移、限制和回退见[浏览器同步试点](../adr/0013-browser-favorite-sync.md)。
+### 2026-12-10 入队、整理与分类
+
+`favorite-sync.batch` 和 `favorites.commit` 新增可选 `enqueue`，当前宿主固定传 `true`。收藏、Catalog 来源及修订、运行计数（在线批次）和队列引用在同一事务提交。旧调用默认没有 `entries`；已在仓库的来源引用也会跟随版本更新。重放在线批次按同一序号、摘要及入队选项核对，返回当前状态，不恢复用户已经删除的队列条目。单项历史卡可按版本显式 `enqueue`。本地收集仓库共用 1000 项上限，新项超限时回滚本次事务。
+
+`collection_items.identity_key` 使用 `favorite:<source_id>`，输入为 `kind=favorite`、规范 URL、显示标题和 `favorite{account,id,card_version,source_id,revision_id,note_path,has_body}`。正文只从收藏来源取回。重复入队返回已有条目；新版本保留条目 ID、既有笔记路径与人工分类，状态转为 `collected`，活动任务期间以 `collection_changed` 拒绝冲突。普通 `collection.add` 拒绝手工构造收藏输入；`collection-queue.create` 核对当前条目的输入，普通 `catalog.publish`/`lookup` 不为收藏再建来源。
+
+插件有配文才派发整理任务。宿主核对 `favorites.get` 返回的精确版本，按原 `note_path` 写入文章、读回核对并 ACK。`collection.complete` 在标记已整理的同一次事务内复核来源未撤销、当前修订和文章路径一致，撤销或版本冲突会拒绝本次完成。任务结果保存原文件与来源/修订 ID。只有标题时保留来源元数据和待补正文的队列项。复查成功的纯标题来源卡也可 ACK，此时仍无已整理文章。文章输出中的 `suggested_category` 来自本地默认关键词规则匹配标题和配文，未匹配时为空。
+
+`collection` 新增 `favorite-category`，请求 `id/expected_revision/category`，返回 `{entries}`。分类去两端空白后应为 1–60 个 .NET 字符单位且不含控制字符。仅能更改匹配修订、没有活动任务的收藏。手工结果保存在 `input.category_override`，后续同步保留。按分类显示时取手工值、既有清单分类、规则命中的分类三者中第一个有效值，无匹配则待分类。手工分类不改变来源修订、专辑、Markdown 或检索文本。
+
+浏览器同步使用独立的 `favorite-sync` 管理命令。账号、运行、文本覆盖、兼容回退与验证范围见[浏览器同步设计](../adr/0013-browser-favorite-sync.md)。

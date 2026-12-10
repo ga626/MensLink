@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace MensLink.Core;
 
 public sealed record FavoriteRequest(string Operation, string VaultRoot, string Account = "本人",
-    string? Path = null, string? Token = null, string? Id = null, string? CardVersion = null);
+    string? Path = null, string? Token = null, string? Id = null, string? CardVersion = null, bool Enqueue = false);
 
 public sealed record FavoriteRow(string Id, string Title, string Url, string Body, string Album, string Category);
 

@@ -162,6 +162,8 @@ def main():
                             favoriteAccount=previous.get("favoriteAccount", "本人"),
                             favoriteImportAccount=previous.get("favoriteImportAccount"),
                             favoriteSyncLast=previous.get("favoriteSyncLast"),
+                            favoriteSyncLimit=previous.get("favoriteSyncLimit", 5),
+                            favoritePlatforms=previous.get("favoritePlatforms", []),
                             prototypePreferences=previous.get("prototypePreferences", {}),
                             collectionBackground=previous.get("collectionBackground", True),
                             refinementAuto=previous.get("refinementAuto", {}))

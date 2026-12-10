@@ -33,6 +33,8 @@ public sealed partial class Catalog
             throw new ContractException("invalid_argument");
         var collection = new CollectionStore(Root).Execute(new("list")).Entries.SingleOrDefault(x => x.Id == request.CollectionId)
             ?? throw new ContractException("collection_changed");
+        // A favorite already owns its source identity and evidence coverage. Its Vault file is a projection.
+        if (collection.Input.Favorite is not null) throw new ContractException("favorite_evidence_requires_review");
         string origin = request.Origin;
         if (collection.Input.Kind == "file")
         {
