@@ -47,7 +47,8 @@ module.exports = class MensLinkPreview extends Plugin {
     delete nodeRequire.cache[nodeRequire.resolve(flowPath)];
     this.Flow=nodeRequire(flowPath);
     const organizationPath=require("node:path").join(pluginRoot,"organization.js");delete nodeRequire.cache[nodeRequire.resolve(organizationPath)];this.Organization=nodeRequire(organizationPath);
-    for(const name of ["favorite-sync.js","favorites.js","favorites-legacy.js","distillation.js","refinement-host.js","refinement.js","collection-queue.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
+    for(const name of ["knowledge.js","favorite-sync.js","favorites.js","favorites-legacy.js","distillation.js","refinement-host.js","refinement.js","collection-queue.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
+    this.Knowledge=nodeRequire(require("node:path").join(pluginRoot,"knowledge.js"));
     this.FavoritesUI=nodeRequire(require("node:path").join(pluginRoot,"favorites.js"));
     this.RefinementUI=nodeRequire(require("node:path").join(pluginRoot,"refinement.js"));
     this.organizationAction="classify";this.organizationReview=null;this.aiBusy=false;this.organizationError="";
@@ -72,7 +73,8 @@ module.exports = class MensLinkPreview extends Plugin {
     this.config = await this.loadData() || {};
     this.favoriteListUI={account:this.config.favoriteAccount||"本人",cards:null};
     const p=this.config?.collectionPrefs||{};
-    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","failed","refinement","search"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source","category"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
+    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","failed","refinement","search","knowledge"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source","category"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
+    this.Knowledge.init(this);
     this.CollectionQueue=this.Host.queue;
     void this.CollectionQueue.init().catch(error=>{this.collectionQueueError=error.message;this.notifyCollection();});
     this.Refinement=this.Host.refinement;
@@ -88,6 +90,7 @@ module.exports = class MensLinkPreview extends Plugin {
     this.registerView(COLLECTION_VIEW, leaf => new CollectionView(leaf,this));
     this.addRibbonIcon("folder-input", "MensLink 开发版：打开整理助手", () => void this.openAssistant());
     this.addCommand({ id: "open-workbench", name: "整理资料到 Obsidian", callback: () => void this.openWorkbench() });
+    this.addCommand({id:"local-knowledge",name:"查找和管理本地知识",callback:async()=>{this.collectionPrefs.filter="knowledge";this.collectionAdding=false;await this.openCollection();this.notifyCollection();}});
     this.addCommand({id:"open-refinement",name:"打开提炼与记忆",callback:()=>void this.openRefinement()});
     this.addCommand({ id: "open-collection", name: "打开收集仓库", callback: () => void this.openCollection() });
     this.addCommand({ id: "open-assistant", name: "打开整理助手", callback: () => void this.openAssistant() });

@@ -143,6 +143,9 @@ public sealed partial class Catalog
             string selectHit = SelectHit;
             if (request.Operation is "fetch" or "search" && Scalar(c,tx,"SELECT name FROM sqlite_master WHERE name='favorite_evidence'") != null)
                 selectHit = FavoriteSelectHit;
+            var workspace=LoadWorkspace(c,tx);
+            if (workspace!=null || request.Mode!=null || request.StartChar!=null || request.Cursor!=null || request.OutlinePage!=null || request.Project!=null || request.Topic!=null || request.Since!=null || request.Until!=null || request.Operation=="search" && request.SourceId!=null || request.Pair!=null)
+                return ReadWorkspace(c,tx,workspace,request,agent,response,selectHit,epoch);
             string filter = agent ? " AND s.agent_allowed=1" : "";
             switch (request.Operation)
             {

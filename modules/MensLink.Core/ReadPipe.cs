@@ -20,7 +20,8 @@ public static class ReadPipe
         try
         {
             await pipe.ConnectAsync(timeout.Token);
-            await Write(pipe, Wire.Serialize(request), timeout.Token);
+            var options = new System.Text.Json.JsonSerializerOptions(Wire.Json) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+            await Write(pipe, System.Text.Json.JsonSerializer.Serialize(request, options), timeout.Token);
             return await Read(pipe, timeout.Token);
         }
         catch (OperationCanceledException) { return Wire.Serialize(Wire.Error("service_unavailable")); }

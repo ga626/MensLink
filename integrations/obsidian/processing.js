@@ -14,7 +14,7 @@ function createProcessing(plugin) {
     const config=plugin.config;
     return new Promise((resolve,reject)=>{
       cancelled=false;
-      const args=[operation,"--request","-"];if(["collection","refinement","collection-queue","collection-read","collection-relink","backup","memory","catalog","favorites","favorite-sync"].includes(operation))args.push("--data-root",config.dataRoot);
+      const args=[operation,"--request","-"];if(["collection","refinement","collection-queue","collection-read","collection-relink","backup","memory","catalog","knowledge","favorites","favorite-sync"].includes(operation))args.push("--data-root",config.dataRoot);
       const running=execFile(path.join(config.candidateRoot,"cli/menslink.exe"),args,{
         windowsHide:true,encoding:"utf8",timeout:30000,maxBuffer:32*1024*1024,
         env:{...process.env,DOTNET_ROOT:config.runtimeRoot,DOTNET_ROOT_X64:config.runtimeRoot}
@@ -41,6 +41,6 @@ function createProcessing(plugin) {
       worker.on("error",()=>{});worker.unref();
     }finally{fs.closeSync(out);fs.closeSync(err);}
   }
-  return {favoriteSync:payload=>enqueue("favorite-sync",payload),favorites:payload=>enqueue("favorites",payload),relink:payload=>enqueue("collection-relink",payload),backup:payload=>enqueue("backup",payload),read:payload=>enqueue("collection-read",payload),wakeWorker,catalog:payload=>enqueue("catalog",payload),prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),organization:payload=>enqueue("organization-proposal",payload),refinement:payload=>enqueue("refinement",payload),memory:payload=>enqueue("memory",payload),queue:payload=>enqueue("collection-queue",payload),cancel(){cancelled=true;child?.kill();}};
+  return {knowledge:payload=>enqueue("knowledge",payload),favoriteSync:payload=>enqueue("favorite-sync",payload),favorites:payload=>enqueue("favorites",payload),relink:payload=>enqueue("collection-relink",payload),backup:payload=>enqueue("backup",payload),read:payload=>enqueue("collection-read",payload),wakeWorker,catalog:payload=>enqueue("catalog",payload),prepare:paths=>enqueue("prepare-selection",{paths}),verify:sources=>enqueue("verify-selection",{sources}),collection:payload=>enqueue("collection",payload),organization:payload=>enqueue("organization-proposal",payload),refinement:payload=>enqueue("refinement",payload),memory:payload=>enqueue("memory",payload),queue:payload=>enqueue("collection-queue",payload),cancel(){cancelled=true;child?.kill();}};
 }
 module.exports={createProcessing};

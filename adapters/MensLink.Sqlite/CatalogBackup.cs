@@ -85,6 +85,17 @@ public sealed class CatalogBackup(string root)
                 if ((long)cmd.ExecuteScalar()! == 0) continue;
                 cmd.Parameters.Clear(); cmd.CommandText = $"UPDATE {table} SET revision=revision+1,state='paused' WHERE state IN ('queued','running')"; cmd.ExecuteNonQuery();
             }
+            // A recovered workspace is detached. An earlier snapshot cannot reinstate an MCP pairing or memory approval.
+            cmd.CommandText="SELECT value FROM meta WHERE key='workspace_v1'";
+            if(cmd.ExecuteScalar() is string workspace)
+            {
+                var state=System.Text.Json.Nodes.JsonNode.Parse(workspace)!.AsObject();
+                state["pair_hash"]=null;state["pair_file"]=null;state["search_enabled"]=false;
+                foreach(var b in state["items"]!.AsObject()) { b.Value!["grant"]=null;b.Value["state"]="withdrawn"; }
+                foreach(var x in state["insights"]!.AsObject()) x.Value!["state"]="revoked";
+                cmd.CommandText="UPDATE meta SET value=$state WHERE key='workspace_v1'; UPDATE sources SET agent_allowed=0; UPDATE sources SET withdrawn=1 WHERE uri LIKE 'indexed:%'; UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key IN ('generation','policy_epoch')";
+                cmd.Parameters.AddWithValue("$state",state.ToJsonString());cmd.ExecuteNonQuery();cmd.Parameters.Clear();
+            }
             cmd.CommandText = "INSERT INTO meta VALUES('collection_queue_paused','true') ON CONFLICT(key) DO UPDATE SET value='true'"; cmd.ExecuteNonQuery();
         }
         return new { restored = true, backup = manifest, target_root = target, activated = false, coverage = "database_only" };

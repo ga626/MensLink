@@ -44,3 +44,15 @@
 .mlc { --mla-line:var(--background-modifier-border); --mla-bg:var(--background-primary); --mla-muted:var(--text-muted); }
 
 .mlc-favorite-category{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.mlc-favorite-category input{min-width:0;width:12em;max-width:100%}
+.mlc .mlk{overflow-wrap:anywhere;line-height:1.65;font-size:13px;min-width:0;display:block}
+.mlk .mlk-item{border-bottom:1px solid var(--background-modifier-border);padding:14px 0}
+.mlk .mlk-item h3{font-size:15px;font-weight:600;margin:0 0 4px}
+.mlk .mlk-bar{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin:8px 0}
+.mlk .mlk-field{display:grid;gap:4px;color:var(--text-muted);font-size:12px;flex:1 1 140px;min-width:0}
+.mlk .mlk-field input,.mlk .mlk-field select,.mlk .mlk-field textarea{width:100%;min-width:0;max-width:100%;color:var(--text-normal);font-size:13px}
+.mlk textarea{resize:vertical;min-height:6em;line-height:1.65}
+.mlk .mlk-text,.mlk .mlk-snippet{white-space:pre-wrap;max-width:70ch;margin:8px 0;line-height:1.8;user-select:text}
+.mlk .mlk-snippet{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.mlk summary{cursor:pointer;color:var(--text-accent);margin:8px 0}
+.mlk :focus-visible{outline:2px solid var(--interactive-accent);outline-offset:2px}
+.mlk [role=status]:empty{display:none}

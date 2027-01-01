@@ -544,6 +544,42 @@
     {
       "path": "docs/adr/0013-browser-favorite-sync.md",
       "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Insights.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Workspace.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Reading.cs",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/InPlace.cs",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/KnowledgeText.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0014-local-knowledge.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/user/local-knowledge.md",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/knowledge.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/knowledge.test.js",
+      "kind": "file"
     }
   ],
   "inherited_documents": [

@@ -1,0 +1,208 @@
+"use strict";
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),{spawnSync,spawn}=require('node:child_process');
+const {createHash}=require('node:crypto');
+const repo=path.resolve(__dirname,'../..'),runtime=process.env.DOTNET_ROOT||path.join(repo,'local/toolchains/dotnet');
+const sdk=path.join(runtime,'dotnet.exe');
+const cli=process.env.MENSLINK_SELECTION_CLI||path.join(repo,'apps/MensLink.Cli/bin/Debug/net10.0/menslink.dll');
+const mcp=process.env.MENSLINK_MCP||path.join(repo,'integrations/codex/MensLink.Mcp/bin/Debug/net10.0/menslink-mcp.dll');
+const env={...process.env,DOTNET_ROOT:runtime,DOTNET_ROOT_X64:runtime};
+const bind=b=>({source_id:b.source_id,revision_id:b.revision_id});
+const pine='松针样本：仅正式员工，不含实习生';
+function setup(t){
+ const local=path.join(repo,'local');fs.mkdirSync(local,{recursive:true});
+ const root=fs.mkdtempSync(path.join(local,'knowledge-')),data=path.join(root,'data'),dir=path.join(root,'notes');fs.mkdirSync(dir);
+ t.diagnostic(root);
+ const write=(name,value)=>{let p=path.join(dir,name);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,value);return p;};
+ function call(command,payload){
+  const r=spawnSync(sdk,[cli,command,'--data-root',data,...(payload?['--request','-']:[])],{windowsHide:true,encoding:'utf8',env,input:payload&&JSON.stringify(payload),timeout:30000,maxBuffer:32*1024*1024});
+  assert.ok(r.stdout,r.stderr||String(r.error));const result=JSON.parse(r.stdout);assert.equal(r.status,result.error?2:0,r.stderr);return result;
+ }
+ const lib=call('init').library_id;
+ function run(action,o={}){let r=call('knowledge',{action,...o});assert.ok(!r.error,action+': '+r.error);return r;}
+ function index(p=dir,o={}){let {token}=run('preview',{path:p,...o});return run('confirm',{path:p,token,...o}).items;}
+ const read=(operation,o={})=>call('knowledge',{action:'read',read:{operation,library_id:lib,...o}});
+ return {root,dir,data,write,call,run,index,lib,read};
+}
+test('目录范围、同名、变更冲突、原地更新、旧版与跨目录改名',t=>{
+ const {dir,write,call,run,index,read}=setup(t);
+ const first=write('甲/同名.md',pine);write('乙/同名.md','灰鲸草稿');write('MensLink/收集/回流.md',pine);write('坏.md',Buffer.from([255]));
+ const p=run('preview',{path:dir});assert.equal(p.files.length,3);assert.ok(p.files.some(x=>x.error==='encoding_not_supported'));
+ write('另.md','其他');assert.equal(call('knowledge',{action:'confirm',path:dir,token:p.token}).error,'changed_since_preview');
+ const items=index();assert.equal(items.length,3);const b=items.find(x=>x.path===first);assert.equal(index().find(x=>x.path===first).revision_id,b.revision_id);
+ const hit=read('search',{query:'松针'}).hits[0];const old={...bind(hit),chunk_id:hit.chunk_id};
+ run('grant',bind(b));fs.writeFileSync(first,'新版更正');assert.equal(read('search',{query:'松针'}).hits.length,0);
+ const newer=index().find(x=>x.path===first);assert.notEqual(newer.revision_id,b.revision_id);assert.equal(newer.grant,null);
+ assert.equal(read('fetch',old).hit.excerpt,pine);assert.equal(read('fetch',old).hit.is_current,false);
+ const dest=path.join(dir,'乙','改名.md');fs.renameSync(first,dest);const moved=index(dest,bind(newer)).find(x=>x.path===dest);assert.equal(moved.source_id,b.source_id);
+ run('pause',{id:moved.shelf_id});assert.equal(read('search',{query:'新版'}).hits.length,0);run('resume',{id:moved.shelf_id});
+ fs.unlinkSync(dest);run('refresh');assert.ok(read('fetch',old).error);assert.equal(fs.readdirSync(dir).length,5);
+});
+function segment(file,prefix,text,id,raw=0){
+ const n=Buffer.byteLength(prefix),length=Buffer.byteLength(text);
+ return {file,source_id:id,version_id:'v-1',text_version_id:'txt-1',export_start:n,export_end:n+length,raw_start:raw,raw_end:raw+length,
+  part_sha256:createHash('sha256').update(text).digest('hex'),captured_at:'2027-01-01T00:00:00Z',extra:'ignored'};
+}
+const navigation=rows=>'# 导航\r\n```kr-source-map-v1\r\n'+rows.map(r=>JSON.stringify(r)).join('\r\n')+'\r\n```\r\n';
+test('导航先到、多来源合卷、跨卷同源、表情换行、冲突和人改降级',t=>{
+ const {index,write,read,run}=setup(t);const lead='\uFEFF# 🌲\r\n',tail='长文末尾例外',other='另一篇原件';
+ const a=segment('一.md',lead,pine,'S1'),b=segment('一.md',lead+pine+'\r\n',other,'S2'),d=segment('二.md','',tail,'S1',a.raw_end);
+ const nav=write('导航.md',navigation([a,b,d]));assert.equal(index()[0].map_issue,'map_unresolved');
+ const file=write('一.md',lead+pine+'\r\n'+other);write('二.md',tail);const items=index();
+ const first=items.find(x=>x.path===file);assert.equal(first.links.length,2);assert.equal(first.links[0].start_char,4);
+ assert.equal(read('search',{query:'长文末尾例外',mode:'lexical'}).hits[0].source_ranges[0].raw_start,a.raw_end);
+ assert.equal(read('search',{query:'松针',mode:'lexical'}).hits[0].source_ranges[0].source_id,'S1');
+ const firstHit=read('search',{query:'松针',mode:'lexical'}).hits[0];
+ const link=read('fetch',{...bind(firstHit),chunk_id:firstHit.chunk_id,start_char:0}).hit.continuations[0];
+ assert.equal(read('fetch',{...bind(link),chunk_id:link.chunk_id,start_char:link.start_char}).hit.excerpt,tail);
+ fs.writeFileSync(nav,navigation([a,{...a,source_id:'S3'}]));assert.deepEqual(read('search',{query:'松针'}).hits[0].source_ranges,[]);
+ assert.equal(index().find(x=>x.path===file).map_issue,'map_conflict');
+ for(const bad of [{...a,file:'../一.md'},{...a,export_end:a.export_end-1},{...a,part_sha256:'0'.repeat(64)}]){
+  fs.writeFileSync(nav,navigation([bad]));assert.ok(!index().find(x=>x.path===file).links);
+ }
+ fs.writeFileSync(nav,navigation([a,b,d]));index();fs.appendFileSync(file,'我的批注');run('refresh');
+ assert.equal(read('search',{query:'松针'}).hits.length,0);assert.ok(fs.readFileSync(file,'utf8').endsWith('我的批注'));
+});
+function processFor(t,args){
+ const p=spawn(sdk,args,{windowsHide:true,env,stdio:'pipe'});p.stderr.resume();t.after(()=>{if(p.exitCode==null&&!p.killed)p.kill();});return p;
+}
+async function client(t,pair){
+ const p=processFor(t,[mcp,...(pair?['--pair-file',pair]:[])]);
+ const lines=require('node:readline').createInterface({input:p.stdout});let seq=0;
+ const send=value=>p.stdin.write(JSON.stringify({jsonrpc:'2.0',...value})+'\n');
+ async function rpc(method,params){const id=++seq;return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>{lines.off('line',handle);reject(Error('MCP timeout: '+method));},14000);
+  function handle(line){const msg=JSON.parse(line);if(msg.id!==id)return;clearTimeout(timer);lines.off('line',handle);if(msg.error) reject(Error(msg.error.message));else resolve(msg.result);}
+  lines.on('line',handle);send({method,params,id});
+ });}
+ await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'local-test',version:'1'}});send({method:'notifications/initialized'});
+ assert.deepEqual((await rpc('tools/list',{})).tools.map(x=>x.name).sort(),['fetch','search','status']);
+ return async (name,args)=>JSON.parse((await rpc('tools/call',{name,arguments:args})).content[0].text);
+}
+test('独立 MCP：空库、灰鲸拒绝、松针、分页、固定续读、撤权、断线与重连',async t=>{
+ const {run,index,write,lib,data,read}=setup(t);const pair=run('pair');const id={library_id:lib};
+ const serve=()=>processFor(t,[cli,'serve','--data-root',data]);let host=serve();
+ const tool=await client(t,pair.pair_file);const unpaired=await client(t);
+ assert.equal((await unpaired('status',id)).error,'pair_required');assert.equal((await tool('status',id)).index_state,'not_indexed');
+ const body='# 条件\n'+pine+'\n'+('松针🌲正文\n'.repeat(650))+'## 更正\n只有末尾例外';
+ const a=write('报告.md',body);write('灰鲸.md','灰鲸草稿');const items=index();const b=items.find(x=>x.path===a),privateFile=items.find(x=>x!==b);
+ const secret=read('search',{query:'灰鲸'}).hits[0];assert.equal(secret.source_id,privateFile.source_id);
+ assert.equal((await tool('status',id)).index_state,'no_visible_sources');run('grant',bind(b));
+ assert.equal((await tool('search',{...id,query:'灰鲸'})).hits.length,0);
+ assert.ok((await tool('fetch',{...id,...bind(secret),chunk_id:secret.chunk_id})).error);
+ const q={...id,query:'松针',limit:1,mode:'lexical'};const page=await tool('search',q);assert.ok(page.next_cursor);const first=page.hits[0];
+ assert.ok(first.excerpt.includes('不含实习生'));assert.notEqual((await tool('search',{...q,cursor:page.next_cursor})).hits[0].chunk_id,first.chunk_id);
+ const f={...id,...bind(first),chunk_id:first.chunk_id,start_char:0,outline_page:0,max_chars:3200};let text='',cursor;
+ do{const page=await tool('fetch',{...f,...(cursor?{cursor}:{})});assert.equal(page.heading_count,2,JSON.stringify(page.error));assert.equal(page.hit.locator.start_char,[...text].length);text+=page.hit.excerpt;cursor=page.next_cursor;}while(cursor);
+ assert.equal(text,body);run('deny',bind(b));assert.ok((await tool('fetch',f)).error);run('grant',bind(b));assert.equal((await tool('search',{...q,cursor:page.next_cursor})).error,'cursor_expired');
+ host.kill();await new Promise(resolve=>host.once('exit',resolve));assert.equal((await tool('status',id)).error,'service_unavailable');assert.equal(read('search',{query:'灰鲸'}).hits.length,1);
+ host=serve();assert.equal((await tool('status',id)).source_count,1);run('withdraw',bind(b));assert.ok((await tool('fetch',f)).error);
+ run('unpair');assert.equal((await tool('status',id)).error,'pair_required');
+});
+test('中文改述、人工主题优先、关联分歧、记忆证据、替代及回退不恢复权限',t=>{
+ const {run,call,index,write,read}=setup(t);
+ const p=write('需求.md','面试时谈到工资。只面向全职人员，不含实习生。');write('补充.md','新口径包括实习生。');
+ const items=index();const b=items.find(i=>i.path===p),other=items.find(i=>i!==b);
+ assert.equal(read('search',{query:'薪酬',mode:'lexical'}).hits.length,0);
+ assert.equal(read('search',{query:'薪酬',mode:'semantic'}).hits[0].source_id,b.source_id);
+ run('alias',{text:'试用对象',topics:['全职人员']});assert.equal(read('search',{query:'试用对象'}).hits[0].matched_by,'alias');
+ const version=()=>String(run('list').sequence);
+ const organize=(args)=>run('organize',{...bind(b),expected:version(),...args});
+ organize({project:'工作',topics:['人事','范围'],kind:'人工复核',enabled:true,text:'手写注解'});
+ const query={query:'工资',topic:'人事',project:'工作',mode:'lexical'};
+ const hit=read('search',query).hits[0];assert.equal(hit.source_id,b.source_id);assert.equal(read('search',{...query,until:'2000-01-01'}).hits.length,0);
+ const rel=kind=>run('relate',{...bind(b),other_id:other.source_id,other_revision:other.revision_id,kind});
+ assert.equal(rel('conflict').edges[0].current,true);
+ const memory=run('extract',{...bind(b),chunk_id:hit.chunk_id}).insights[0].entry;const id=memory.id;
+ assert.ok(memory.quote.includes('不含实习生'));assert.equal(call('knowledge',{action:'approve',id,expected:version(),scope:'工作'}).error,'memory_review_required');
+ run('review',{id,expected:version(),text:'个人笔记：不含实习生'});
+ assert.equal(call('knowledge',{action:'approve',id,expected:version(),scope:'工作',expires_at:'2000-01-01'}).error,'expiry_invalid');
+ assert.equal(run('approve',{id,expected:version(),scope:'工作'}).insights[0].validity,'current');
+ assert.equal(read('search',{query:'个人笔记',project:'工作'}).memories.length,1);
+ assert.equal(read('search',{query:'个人笔记',project:'其他'}).memories.length,0);
+ run('grant',bind(b));const backup=call('backup',{operation:'create'}).backup;
+ run('deny',bind(b));organize({text:'新批注'});run('rollback',{id:backup.id,expected:version()});
+ const restored=run('list').items.find(i=>i.source_id===b.source_id);assert.equal(restored.note,'手写注解');assert.equal(restored.grant,null);
+ assert.equal(rel('replaced_by').insights[0].validity,'stale');assert.equal(read('search',query).hits.length,0);
+ rel('remove');fs.appendFileSync(p,'手改');assert.equal(run('list').insights[0].validity,'stale');
+ const current=index().find(x=>x.path===p);assert.equal(current.category,'人工复核');assert.equal(current.note,'手写注解');assert.equal(current.note_revision,b.revision_id);
+ assert.equal(run('revoke',{id}).insights[0].validity,'revoked');run('enable',{enabled:false});assert.equal(read('search',query).error,'search_disabled');
+});
+test('语料分布相似度、范围过滤与副本恢复隔离',t=>{
+ const {run,call,index,write,read,root}=setup(t);
+ const a=write('甲.md','蓝泉计划储存的夜光藻，全部采用恒温箱运输。');
+ write('乙.md','紫山计划储存的夜光藻，全部采用恒温箱运输。');
+ write('丙.md','艺术史笔记，文艺复兴。');const items=index();const b=items.find(x=>x.path===a);
+ assert.equal(read('search',{mode:'lexical',query:'蓝泉'}).hits.length,1);
+ const hits=read('search',{mode:'hybrid',query:'蓝泉'}).hits;assert.equal(hits.length,2);assert.equal(hits[1].matched_by,'shared_context');
+ assert.equal(read('search',{mode:'hybrid',query:'蓝泉',source_id:hits[1].source_id}).hits.length,0);
+ run('pair');run('grant',bind(b));const {backup}=call('backup',{operation:'create'});run('withdraw',bind(b));
+ const target=path.join(root,'detached');assert.equal(call('backup',{operation:'restore-copy',id:backup.id,target_root:target}).activated,false);
+ const r=spawnSync(sdk,[cli,'knowledge','--data-root',target,'--request','-'],{input:'{"action":"list"}',windowsHide:true,env,encoding:'utf8'});
+ const restored=JSON.parse(r.stdout);assert.equal(restored.pair_file,null);assert.equal(restored.search_enabled,false);assert.ok(restored.items.every(b=>!b.grant&&b.state==='withdrawn'));
+});
+test('确认中进程中断，重新启动后没有半份索引，可用原预览恢复',async t=>{
+ const {write,dir,run,data,read}=setup(t);
+ for(let i=0;i<32;i++)write(`${i}.md`,'重开恢复 片段 '+i+'\n'+'银杏'.repeat(3000));
+ const {token}=run('preview',{path:dir});const request={action:'confirm',token,path:dir};
+ const p=processFor(t,[cli,'knowledge','--data-root',data,'--request','-']);const exited=new Promise(resolve=>p.once('exit',resolve));
+ p.stdin.end(JSON.stringify(request));
+ const deadline=Date.now()+10000;while(!fs.existsSync(path.join(data,'index.active')) && Date.now()<deadline && p.exitCode==null)await new Promise(r=>setTimeout(r,4));
+ assert.ok(fs.existsSync(path.join(data,'index.active')));assert.equal(p.kill(),true);await exited;
+ assert.equal(run('list').items.length,0);assert.equal(run('confirm',{path:dir,token}).items.length,32);
+ assert.equal(read('search',{query:'重开恢复',mode:'lexical'}).source_count,32);assert.equal(fs.existsSync(path.join(data,'index.active')),false);
+});
+test('工作台控件连真实 CLI：预览、索引、收藏与授权分开、复核、配对检查',async t=>{
+ const {write,run,call,dir,data}=setup(t);const source=write('案例.md',pine);
+ const ui=require('../../integrations/obsidian/knowledge');
+ const doc={createElement:tag=>({tag,children:[],events:{},dataset:{},ownerDocument:doc,append(child){this.children.push(child);},setAttribute(k,v){this[k]=v;},addEventListener(k,fn){this.events[k]=fn;}})};
+ const plugin={config:{dataRoot:data,runtimeRoot:runtime,candidateRoot:path.dirname(path.dirname(cli))},Host:{async knowledge(q){const r=call('knowledge',q);if(r.error)throw Error(r.error);return r;}},knowledgeState:{data:run('list'),page:'资料与批注',fields:{},feedback:''}};
+ let root;const draw=()=>{root=doc.createElement('main');ui.render(root,plugin,draw);};draw();
+ const nodes=n=>[n,...n.children.flatMap(nodes)];
+ const click=async label=>{const button=nodes(root).find(x=>x.tag==='button'&&x.textContent===label);assert.ok(button,label);await button.events.click();};
+ const fill=(key,value)=>{const n=nodes(root).find(x=>x.dataset.focus==='k-'+key);assert.ok(n,key);n.value=value;n.events.input();};
+ fill('path',dir);await click('预览范围');assert.ok(plugin.knowledgeState.plan);
+ fill('path',source);await click('确认就地索引');assert.equal(run('list').items.length,0);
+ await click('预览范围');await click('确认就地索引');await click('收藏');const b=run('list').items[0];assert.ok(b.starred&&!b.grant);
+ await click('授权助手读取此版');assert.equal(run('list').items[0].grant,null);await click('确认授权助手读取此版');assert.equal(run('list').items[0].grant,b.revision_id);
+ await click('查找');fill('query','松针');await click('检索');await click('提炼候选');await click('提炼复核');await click('复核并保留');
+ const entry=run('list').insights[0].entry;fill('scope'+entry.id,'工作');await click('批准为本机记忆');assert.equal(run('list').insights[0].validity,'current');
+ await click('连接');await click('创建配对文件');assert.ok(plugin.knowledgeState.data.pair_file);
+ if(process.env.MENSLINK_SELECTION_CLI){
+  t.after(()=>plugin.knowledgeState.server?.kill());await click('启动读服务');assert.equal(plugin.knowledgeState.online,true,plugin.knowledgeState.feedback);
+  await click('检查服务');assert.equal(plugin.knowledgeState.visible,1);await click('停止读服务');
+ }
+ await click('解除配对');await click('确认解除配对');assert.equal(run('list').pair_file,null);
+});
+test('范围外文件链接和目录联接均不参与索引',t=>{
+ const {index,run,dir,root,read}=setup(t);const outside=path.join(root,'outside');fs.mkdirSync(outside);
+ const file=path.join(outside,'不公开.md');fs.writeFileSync(file,'范围外字样');
+ fs.linkSync(file,path.join(dir,'link.md'));fs.symlinkSync(outside,path.join(dir,'dirlink'),'junction');
+ const preview=run('preview',{path:dir});assert.equal(preview.files.length,2);assert.ok(preview.files.every(f=>f.error==='links_not_allowed'));
+ assert.deepEqual(index(),[]);assert.equal(read('search',{query:'范围外字样'}).hits.length,0);
+});
+test('10001 来源、约 6 MB 的导航：完整校验和首尾定位，超限保留普通正文并报错',async t=>{
+ const {write,index,read,dir,run,lib,data}=setup(t);const rows=[],parts=[];let offset=0;
+ for(let i=0;i<10001;i++){
+  const text=`第${i}篇🌲正文和末尾例外\r\n`;
+  const r=segment('合卷.md','',text,'origin-'+i);r.export_start+=offset;r.export_end+=offset;offset=r.export_end;
+  rows.push({...r,extra:'z'.repeat(342)});parts.push(text);
+ }
+ const nav=navigation(rows);t.diagnostic(`navigation_bytes=${Buffer.byteLength(nav)}`);
+ assert.ok(Buffer.byteLength(nav)>=6000000);write('合卷.md',parts.join(''));write('导航.md',nav);
+ const start=Date.now(),items=index();t.diagnostic(`preview_confirm_ms=${Date.now()-start}`);
+ const b=items.find(x=>x.path.endsWith('合卷.md'));assert.equal(b.links?.length,10001,items.find(x=>x.path.endsWith('导航.md')).map_issue);
+ for(const i of [0,5000,10000]){
+  const top=Date.now();const r=read('search',{query:`第${i}篇`,mode:'lexical'});assert.equal(r.hits?.[0]?.source_ranges?.[0]?.source_id,'origin-'+i,r.error);
+  assert.equal(r.hits[0].match_char,b.links[i].start_char);t.diagnostic(`lookup_${i}_ms=${Date.now()-top}`);
+ }
+ for(const entry of items)run('grant',bind(entry));
+ const pair=run('pair');const host=processFor(t,[cli,'serve','--data-root',data]);const tool=await client(t,pair.pair_file);
+ const tick=Date.now(),result=await tool('search',{library_id:lib,query:'第10000篇'});
+ assert.equal(result.hits?.[0]?.source_ranges?.[0]?.source_id,'origin-10000',result.error);t.diagnostic(`mcp_hybrid_ms=${Date.now()-tick}`);
+ const last=result.hits[0];const page=await tool('fetch',{library_id:lib,...bind(last),chunk_id:last.chunk_id,start_char:last.match_char});
+ assert.ok(page.hit?.excerpt.startsWith('第10000篇'),page.error);host.kill();
+ const tooMany=Array(16385).fill(segment('合卷.md','',parts[0],'S'));write('导航.md',navigation(tooMany));
+ const failed=index();assert.equal(failed.find(x=>x.path.endsWith('导航.md')).map_issue,'map_row_limit');assert.equal(failed.find(x=>x.path.endsWith('合卷.md')).links,null);
+ assert.equal(read('search',{query:'第10000篇',mode:'lexical'}).hits.length,1);
+});

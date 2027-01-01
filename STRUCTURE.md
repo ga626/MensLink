@@ -1,5 +1,7 @@
 # 工程结构
 
+`InPlace.cs`、`KnowledgeText.cs` 负责范围、映射和检索特征；`Catalog.Workspace.cs`、`Catalog.Reading.cs`、`Catalog.Insights.cs` 负责事务、读权限和人工提炼。`knowledge.js` 在原工作台调用管理 CLI；只读桥随开发候选冻结。见[ADR 0014](docs/adr/0014-local-knowledge.md)。
+
 浏览器同步由 `integrations/browser` 的 Chrome/Edge 扩展发现收藏并读可见配文。`integrations/obsidian/favorite-sync.js` 创建限时回环接收并锁定用户选择的条数，`FavoriteSync.cs` 和 `Catalog.FavoriteSync.cs` 管理有界运行、批次与重放。见[同步合同](docs/adr/0013-browser-favorite-sync.md)。
 
 右栏 `favorites.js` 提供平台切换、设置、清单预览和历史卡恢复。`FavoriteSheet.cs` 校验 TSV，`favorites-legacy.js` 对用户选择的旧目录检查同名卡。`Catalog.Favorites.cs` 在同一 SQLite 事务保存收藏、Catalog 修订及 `collection_items` 引用。`collection.js` 和 `collection-queue.js` 复用仓库进度及分类，按当前卡版本读配文。`favorites.js` 在原路径写入一篇 Markdown、保留人工尾注并核对 ACK。B 站目前只提供预留标签。见[清单设计](docs/adr/0012-local-favorite-import.md)及[使用说明](docs/user/platform-favorites.md)。

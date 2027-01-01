@@ -36,7 +36,9 @@ public static class TextFiles
         return ReadChecked(Inspect(root, full, true), true);
     }
 
-    private static TextSnapshot ReadChecked(ImportPreview preview, bool favorites)
+    private static TextSnapshot ReadChecked(ImportPreview preview, bool favorites) => ReadBytes(preview, favorites, out _);
+    public static TextSnapshot ReadOriginal(ImportPreview preview, out byte[] bytes) => ReadBytes(preview, false, out bytes);
+    private static TextSnapshot ReadBytes(ImportPreview preview, bool favorites, out byte[] bytes)
     {
         if (Inspect(preview.Root, preview.Path, favorites) != preview)
             throw new ContractException("changed_since_preview");
@@ -44,6 +46,8 @@ public static class TextFiles
         using var input = new FileStream(preview.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (OperatingSystem.IsWindows())
         {
+            if (!GetFileInformationByHandle(input.SafeFileHandle,out var info) || info.NumberOfLinks!=1)
+                throw new ContractException("links_not_allowed");
             var resolved = new StringBuilder(32768);
             uint length = GetFinalPathNameByHandle(input.SafeFileHandle, resolved, (uint)resolved.Capacity, 0);
             if (length == 0 || length >= resolved.Capacity) throw new ContractException("path_unsupported");
@@ -57,7 +61,7 @@ public static class TextFiles
             throw new ContractException("changed_since_preview");
         using var memory = new MemoryStream();
         input.CopyTo(memory);
-        byte[] bytes = memory.ToArray();
+        bytes = memory.ToArray();
         if (Inspect(preview.Root, preview.Path, favorites) != preview) throw new ContractException("changed_since_preview");
         string text;
         try { text = StrictUtf8.GetString(bytes).TrimStart('\uFEFF'); }
@@ -115,6 +119,16 @@ public static class TextFiles
     }
 
     private static string Hash(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileInformation
+    {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
+        public uint Volume, SizeHigh, SizeLow, NumberOfLinks, IndexHigh, IndexLow;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInformation info);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandle(SafeFileHandle file, StringBuilder path, uint size, uint flags);

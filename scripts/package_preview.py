@@ -66,6 +66,9 @@ def main():
     # 离线复用已经锁定的依赖；关闭本次无网络漏洞审计不构成漏洞审计结论。
     run("restore", [sdk, "restore", project, "--locked-mode", "--source", ROOT / "local/nuget", "-p:NuGetAudit=false"])
     run("publish", [sdk, "publish", project, "-c", "Release", "--no-restore", "--self-contained", "false", "-o", cli])
+    bridge = source / "integrations/codex/MensLink.Mcp/MensLink.Mcp.csproj"
+    run("restore-mcp", [sdk, "restore", bridge, "--locked-mode", "--source", ROOT / "local/nuget", "-p:NuGetAudit=false"])
+    run("publish-mcp", [sdk, "publish", bridge, "-c", "Release", "--no-restore", "--self-contained", "false", "-o", candidate / "mcp"])
     shutil.copytree(source / "integrations/obsidian", candidate / "plugin")
     shutil.copytree(source / "integrations/browser", candidate / "browser")
     shutil.copytree(source / "tests/fixtures/workbench", candidate / "fixtures")

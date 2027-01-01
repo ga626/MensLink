@@ -86,6 +86,7 @@ function createHost(plugin, pluginRoot, { TFile, TFolder }) {
     openNote,publish,queue,
     favorites,
     sync:require("./favorite-sync").createSyncHost(plugin,{processing,favorites}),
+    knowledge:request=>processing.knowledge(request),
     catalog:request=>processing.catalog(request),
     backup:request=>processing.backup(request),
     async previewRelink(entry,newPath){return (await processing.relink({operation:"preview",collection_id:entry.id,expected_revision:entry.revision,new_path:newPath,vault_root:vault.adapter.getBasePath()})).plan;},

@@ -7,7 +7,7 @@ try
 {
     if (args.Length == 0 || args[0] == "help")
     {
-        Console.WriteLine("MensLink development: init | preview | import | status | search | fetch | withdraw | serve (--data-root required). prepare-selection | verify-selection use --request - and JSON stdin, without a database. collection uses --data-root and --request - to manage a private source list. No installation or automatic host configuration.");
+        Console.WriteLine("MensLink development: init | preview | import | status | search | fetch | withdraw | knowledge (--request -) | serve (--data-root required). prepare-selection | verify-selection use --request - and JSON stdin, without a database. collection uses --data-root and --request - to manage a private source list. No installation or automatic host configuration.");
         return 0;
     }
     string command = args[0];
@@ -25,7 +25,7 @@ try
         "init" or "status" or "serve" or "collection-worker" => ["--data-root"],
         "preview" => ["--data-root", "--root", "--file"],
         "prepare-selection" or "verify-selection" or "organization-proposal" => ["--request"],
-        "collection" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "favorite-sync" or "backup" or "memory" or "catalog" => ["--data-root", "--request"],
+        "collection" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "favorite-sync" or "backup" or "memory" or "catalog" or "knowledge" => ["--data-root", "--request"],
         "import" => ["--data-root", "--manifest", "--allow-agent"],
         "search" => ["--data-root", "--query", "--max-chars"],
         "fetch" => ["--data-root", "--source-id", "--revision-id", "--chunk-id", "--max-chars"],
@@ -33,18 +33,26 @@ try
         _ => throw new ContractException("invalid_argument")
     };
     if (options.Keys.Any(key => !allowed.Contains(key))) throw new ContractException("invalid_argument");
-    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "favorite-sync" or "backup" or "memory" or "catalog")
+    if (command is "prepare-selection" or "verify-selection" or "collection" or "organization-proposal" or "refinement" or "collection-queue" or "collection-read" or "collection-relink" or "favorites" or "favorite-sync" or "backup" or "memory" or "catalog" or "knowledge")
     {
         // 请求只走 stdin，不在命令行或临时文件留下私人路径与正文。
         if (Required("--request") != "-") throw new ContractException("invalid_argument");
-        int requestLimit = command == "favorite-sync" ? FavoriteSyncRules.MaxRequestBytes : command is "collection" or "organization-proposal" or "refinement" or "collection-queue" or "memory" or "catalog" ? 6 * 1024 * 1024 : 128 * 1024;
+        int requestLimit = command == "favorite-sync" ? FavoriteSyncRules.MaxRequestBytes : command is "collection" or "organization-proposal" or "refinement" or "collection-queue" or "memory" or "catalog" or "knowledge" ? 6 * 1024 * 1024 : 128 * 1024;
         var request = new char[requestLimit + 1];
         int count = 0, read;
         while (count < request.Length && (read = Console.In.Read(request, count, request.Length - count)) > 0) count += read;
         if (count > requestLimit) throw new ContractException("invalid_argument");
         string json = new(request, 0, count);
         if (command == "favorite-sync" && System.Text.Encoding.UTF8.GetByteCount(json) > FavoriteSyncRules.MaxRequestBytes) throw new ContractException("favorite_sync_batch_limit");
-        if (command == "collection") Console.WriteLine(Wire.Serialize(new CollectionStore(Required("--data-root")).Execute(Wire.Parse<CollectionRequest>(json))));
+        if (command == "knowledge")
+        {
+            var local = new Catalog(Required("--data-root"));
+            var input = Wire.Parse<KnowledgeRequest>(json);
+            var result = input.Action=="probe" ? Wire.Parse<System.Text.Json.JsonElement>(await local.Probe()) : local.Knowledge(input);
+            Console.WriteLine(Wire.Serialize(result));
+            if (result is System.Text.Json.JsonElement value && value.TryGetProperty("error",out _)) return 2;
+        }
+        else if (command == "collection") Console.WriteLine(Wire.Serialize(new CollectionStore(Required("--data-root")).Execute(Wire.Parse<CollectionRequest>(json))));
         else if (command == "collection-queue") Console.WriteLine(Wire.Serialize(new CollectionQueueStore(Required("--data-root")).Execute(Wire.Parse<CollectionQueueRequest>(json))));
         else if (command == "collection-read") Console.WriteLine(Wire.Serialize(new CollectionReadStore(Required("--data-root")).Execute(Wire.Parse<CollectionReadRequest>(json))));
         else if (command == "collection-relink") Console.WriteLine(Wire.Serialize(new CollectionRelinkStore(Required("--data-root")).Execute(Wire.Parse<CollectionRelinkRequest>(json))));
