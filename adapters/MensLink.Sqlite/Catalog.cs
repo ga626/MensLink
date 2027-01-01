@@ -48,6 +48,21 @@ public sealed partial class Catalog
         using var writer = new FileStream(Path.Combine(Root, "writer.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         using var c = Open();
         using var tx = c.BeginTransaction();
+        // A registered file has one live identity across legacy import, refinement and knowledge.
+        if (Uri.TryCreate(uri,UriKind.Absolute,out var file) && file.IsFile && LoadWorkspace(c,tx) is Workspace workspace)
+        {
+            var prior=Scalar(c,tx,"SELECT id FROM sources WHERE uri=$uri",("$uri",uri));
+            var item=workspace.Items.Values.FirstOrDefault(x=>InPlace.Same(x.Path,file.LocalPath));
+            if(prior!=null && (workspace.Items.ContainsKey(prior) || item!=null) && prior!=item?.SourceId)
+                throw new ContractException("source_identity_conflict");
+            if(item!=null)
+            {
+                if(item.State=="withdrawn") throw new ContractException("source_withdrawn");
+                if(agentAllowed) throw new ContractException("policy_change_requires_review");
+                if(!Current(item) || item.Hash!=snapshot.RawHash) throw new ContractException("source_changed");
+                uri=Scalar(c,tx,"SELECT uri FROM sources WHERE id=$id",("$id",item.SourceId))!;
+            }
+        }
         var result = SaveSnapshot(c, tx, snapshot, uri, title, agentAllowed, publication);
         tx.Commit();
         return result;
@@ -119,6 +134,12 @@ public sealed partial class Catalog
         using var tx = c.BeginTransaction();
         if (Scalar(c, tx, "SELECT id FROM sources WHERE id=$id", ("$id", sourceId)) == null)
             throw new ContractException("source_not_found");
+        if(LoadWorkspace(c,tx) is Workspace w && w.Items.TryGetValue(sourceId,out var binding))
+        {
+            Revoke(c,tx,w,binding);
+            StoreWorkspace(c,tx,w);
+            tx.Commit();return;
+        }
         Run(c, tx, "UPDATE sources SET withdrawn=1 WHERE id=$id", ("$id", sourceId));
         Run(c, tx, "UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key IN ('policy_epoch','generation')");
         tx.Commit();
@@ -144,7 +165,7 @@ public sealed partial class Catalog
             if (request.Operation is "fetch" or "search" && Scalar(c,tx,"SELECT name FROM sqlite_master WHERE name='favorite_evidence'") != null)
                 selectHit = FavoriteSelectHit;
             var workspace=LoadWorkspace(c,tx);
-            if (workspace!=null || request.Mode!=null || request.StartChar!=null || request.Cursor!=null || request.OutlinePage!=null || request.Project!=null || request.Topic!=null || request.Since!=null || request.Until!=null || request.Operation=="search" && request.SourceId!=null || request.Pair!=null)
+            if (workspace!=null || request.Mode!=null || request.StartChar!=null || request.EndChar!=null || request.Cursor!=null || request.OutlinePage!=null || request.Project!=null || request.Topic!=null || request.Since!=null || request.Until!=null || request.Operation=="search" && request.SourceId!=null || request.Pair!=null)
                 return ReadWorkspace(c,tx,workspace,request,agent,response,selectHit,epoch);
             string filter = agent ? " AND s.agent_allowed=1" : "";
             switch (request.Operation)

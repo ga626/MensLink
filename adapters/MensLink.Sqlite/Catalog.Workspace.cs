@@ -11,10 +11,10 @@ public sealed partial class Catalog
     private sealed record Binding(string SourceId, string RevisionId, string ShelfId, string Path, string Hash,
         string State, string Project, string[] Topics, string? Category = null, bool Starred = false,
         string? Grant = null, RangeLink[]? Links = null, string? MapIssue = null, string? Replacement = null,
-        string? Note = null, string? NoteRevision = null, string? PriorRevision = null);
+        string? Note = null, string? NoteRevision = null, string? PriorRevision = null, bool ManualTopics = false, int LinkCount = 0);
     private sealed record Insight(string Id, string SourceId, string RevisionId, string ChunkId, string Quote,
         string Text, string State, string? Scope = null, DateTimeOffset? ExpiresAt = null, DateTimeOffset? ApprovedAt = null,
-        string? Supersedes = null);
+        string? Supersedes = null, bool Invalidated = false);
     private sealed record Edge(string SourceId,string RevisionId,string OtherId,string OtherRevision,string Kind);
     private sealed class Workspace
     {
@@ -37,16 +37,40 @@ public sealed partial class Catalog
         Run(c,tx,"INSERT OR REPLACE INTO meta VALUES('workspace_v1',$value)",("$value",Wire.Serialize(w)));
         Run(c,tx,"UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key IN ('generation','policy_epoch')");
     }
+    internal static bool AvailableEvidence(SqliteConnection c,SqliteTransaction tx,string source,string revision)
+    {
+        var item=LoadWorkspace(c,tx)?.Items.GetValueOrDefault(source);
+        return item==null || item.RevisionId==revision && item.Replacement==null && Current(item);
+    }
     private static bool Current(Binding b) => b.State=="ready" && InPlace.Inspect(b.Path).Hash==b.Hash;
     private static string RequiredText(string? s,int max=100) => !string.IsNullOrWhiteSpace(s) && s.Length<=max ? s.Trim() : throw new ContractException("invalid_argument");
     private static string[] Tags(string[]? values) => (values??[]).Length<=24 ? (values??[]).Select(x=>RequiredText(x)).Distinct().ToArray() : throw new ContractException("invalid_argument");
     private static bool Withdrawn(SqliteConnection c,SqliteTransaction tx,string id) => Scalar(c,tx,"SELECT withdrawn FROM sources WHERE id=$id",("$id",id))!="0";
 
+    private string? PairPath(Workspace w)
+    {
+        if(w.PairFile is not string name || name.Length!=42 || !name.StartsWith("pair-",StringComparison.Ordinal) ||
+            !name.EndsWith(".json",StringComparison.Ordinal) || !Guid.TryParseExact(name[5..^5],"N",out _)) return null;
+        string file=Path.Combine(Root,name);
+        try
+        {
+            TextFiles.Guard(Root,file);
+            if(!File.Exists(file) || new FileInfo(file).Length>1024) return null;
+            var json=Wire.Parse<JsonElement>(File.ReadAllText(file,System.Text.Encoding.UTF8));
+            return json.TryGetProperty("pair",out var key) && key.GetString() is string secret && InPlace.Digest(secret)==w.PairHash ? file : null;
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException or ContractException or InvalidOperationException) { return null; }
+    }
+
+    private static void Invalidate(Workspace w,string source)
+    {
+        foreach(var x in w.Insights.Values.Where(x=>x.SourceId==source).ToArray()) w.Insights[x.Id]=x with {Invalidated=true};
+    }
+
     public async Task<string> Probe()
     {
         using var c=Open(readOnly:true);using var tx=c.BeginTransaction();
-        string name=LoadWorkspace(c,tx)?.PairFile??throw new ContractException("pair_required");
-        string file=Path.Combine(Root,name);TextFiles.Guard(Root,file);
+        string file=PairPath(LoadWorkspace(c,tx)??new())??throw new ContractException("pair_required");
         string? secret=Wire.Parse<JsonElement>(File.ReadAllText(file,System.Text.Encoding.UTF8)).GetProperty("pair").GetString();
         tx.Commit();return await ReadPipe.Call(new("status",LibraryId,Pair:secret));
     }
@@ -58,24 +82,37 @@ public sealed partial class Catalog
         using var writer=new FileStream(Path.Combine(Root,"writer.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
         using var c=Open(); using var tx=c.BeginTransaction();
         using var progress=q.Action is "confirm" or "refresh" or "resume" ?
-            new FileStream(Path.Combine(Root,"index.active"),FileMode.Create,FileAccess.Write,FileShare.Read,1,FileOptions.DeleteOnClose) : null;
+            new FileStream(Path.Combine(Root,"index.active"),FileMode.Create,FileAccess.Write,FileShare.Read|FileShare.Delete,1,FileOptions.DeleteOnClose) : null;
         var loaded=LoadWorkspace(c,tx);
         if(q.Action=="refresh" && loaded==null) return Describe(c,tx,new());
         var w=loaded??new();
+        string? previousPair=q.Action is "pair" or "unpair" ? PairPath(w) : null;
+        var prior=q.Action=="refresh" ? Wire.Serialize(w) : null;
         foreach (var b in w.Items.Values.ToArray())
             if (b.State!="withdrawn" && Withdrawn(c,tx,b.SourceId)) w.Items[b.SourceId]=b with {State="withdrawn", Grant=null};
         if(q.Expected!=null && q.Expected!=w.Sequence.ToString()) throw new ContractException("workspace_changed");
         if(q.Action is "preview" or "confirm")
         {
             string path=InPlace.Location(q.Path);
+            if(q.Id!=null) return MoveDirectory(c,tx,w,q,path);
             if (InPlace.Under(path,Root)||InPlace.Under(Root,path)) throw new ContractException("outside_scope");
             var shelf=w.Shelves.Find(x=>InPlace.Same(x.Path,path) || q.SourceId!=null && InPlace.Under(path,x.Path));
             if (shelf==null && w.Shelves.Any(x=>InPlace.Under(path,x.Path)||InPlace.Under(x.Path,path))) throw new ContractException("overlapping_scope");
             if (shelf?.Paused==true) throw new ContractException("scope_paused");
             var files=InPlace.Scan(path);
+            var existing=w.Items.Values.ToDictionary(b=>b.Path,StringComparer.OrdinalIgnoreCase);
+            var scanned=files.Select(f=>f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var legacy=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            using(var cmd=Command(c,tx,"SELECT uri FROM sources WHERE uri LIKE 'file:%'"))
+            using(var rows=cmd.ExecuteReader())
+                while(rows.Read())
+                {
+                    var uri=new Uri(rows.GetString(0));
+                    if(scanned.Contains(uri.LocalPath) && !legacy.TryAdd(uri.LocalPath,uri.AbsoluteUri)) throw new ContractException("source_identity_conflict");
+                }
             var token=InPlace.Digest(Wire.Serialize(new { library=Meta(c,"library_id",tx), w.Sequence,path,files, q.Project,q.SourceId,q.RevisionId }));
-            if(q.Action=="preview") return new {token,files, missing=w.Items.Values.Where(b=>q.SourceId==null && b.ShelfId==shelf?.Id && !files.Any(f=>InPlace.Same(f.Path,b.Path))).Select(b=>b.Path),
-                changes=files.Select(f=>new {f.Path,change=w.Items.Values.FirstOrDefault(b=>InPlace.Same(b.Path,f.Path)) is Binding b ? b.State=="withdrawn"?"withdrawn":b.Hash==f.Hash?"unchanged":"modified":"new"})};
+            if(q.Action=="preview") return new {token,files, missing=w.Items.Values.Where(b=>q.SourceId==null && b.ShelfId==shelf?.Id && !scanned.Contains(b.Path)).Select(b=>b.Path),
+                changes=files.Select(f=>new {f.Path,change=existing.GetValueOrDefault(f.Path) is Binding b ? b.State=="withdrawn"?"withdrawn":b.Hash==f.Hash?"unchanged":"modified":"new"})};
             if(q.SourceId!=null && (files.Length!=1 || Directory.Exists(path))) throw new ContractException("relink_conflict");
             if (q.Token!=token) throw new ContractException("changed_since_preview");
             if(shelf==null)
@@ -93,25 +130,41 @@ public sealed partial class Catalog
                 Run(c,tx,"UPDATE sources SET title=$title WHERE id=$id",("$title",Path.GetFileName(target.Path)),("$id",moved.SourceId));
             }
             Recheck(w,shelf.Id);
+            existing=w.Items.Values.ToDictionary(b=>b.Path,StringComparer.OrdinalIgnoreCase);
             Run(c,tx,"CREATE INDEX IF NOT EXISTS ix_chunk_range ON chunks(revision_id,start_char,end_char)");
-            foreach(var f in files.Where(f=>f.Error==null))
+            int completed=0;
+            foreach(var f in files)
             {
-                var old=w.Items.Values.FirstOrDefault(b=>InPlace.Same(b.Path,f.Path));
+                if(progress!=null)
+                {
+                    progress.Position=0;
+                    progress.Write(BitConverter.GetBytes(completed++));progress.Write(BitConverter.GetBytes(files.Length));progress.Flush();
+                }
+                if(f.Error!=null) continue;
+                var old=existing.GetValueOrDefault(f.Path);
                 if(old?.State=="withdrawn" || old?.Hash==f.Hash) continue;
                 var snap=TextFiles.Read(TextFiles.Preview(Path.GetDirectoryName(f.Path)!,f.Path));
                 if(snap.RawHash!=f.Hash) throw new ContractException("changed_since_preview");
-                string uri=old==null ? "indexed:"+Guid.NewGuid() : Scalar(c,tx,"SELECT uri FROM sources WHERE id=$id",("$id",old.SourceId))!;
+                string uri=old==null ? legacy.GetValueOrDefault(f.Path)??"indexed:"+Guid.NewGuid() : Scalar(c,tx,"SELECT uri FROM sources WHERE id=$id",("$id",old.SourceId))!;
+                if(old==null && legacy.ContainsKey(f.Path))
+                {
+                    var priorId=Scalar(c,tx,"SELECT id FROM sources WHERE uri=$uri",("$uri",uri))!;
+                    if(w.Items.ContainsKey(priorId)) throw new ContractException("source_identity_conflict");
+                    Run(c,tx,"UPDATE sources SET agent_allowed=0 WHERE id=$id",("$id",priorId));
+                }
+                if(old!=null) Invalidate(w,old.SourceId);
                 var saved=SaveSnapshot(c,tx,snap,uri,Path.GetFileName(f.Path),false);
                 string id=(string)saved["source_id"]!,rev=(string)saved["revision_id"]!;
                 w.Items[id]=old==null ? new(id,rev,shelf.Id,f.Path,f.Hash!,"ready",shelf.Project,KnowledgeText.Topics(snap.Text)) :
-                    old with {RevisionId=rev,Hash=f.Hash!,State="ready",Grant=null,PriorRevision=old.RevisionId,Links=null};
+                    old with {RevisionId=rev,Hash=f.Hash!,Topics=old.ManualTopics||old.Category!=null?old.Topics:KnowledgeText.Topics(snap.Text),State="ready",Grant=null,PriorRevision=old.RevisionId,Links=null};
             }
             if(!files.SequenceEqual(InPlace.Scan(path))) throw new ContractException("changed_since_preview");
             MapWorkspace(w);
             StoreWorkspace(c,tx,w); tx.Commit();
+            if(q.Compact) return new {shelf,w.Sequence};
             return new {files,items=w.Items.Values.Where(x=>x.ShelfId==shelf.Id),shelf,w.Sequence};
         }
-        if(q.Action=="list") return Describe(c,tx,w);
+        if(q.Action=="list") return Describe(c,tx,w,q.Compact);
         if(q.Action is "pause" or "resume" or "forget")
         {
             int pos=w.Shelves.FindIndex(s=>s.Id==q.Id);
@@ -138,8 +191,47 @@ public sealed partial class Catalog
         }
         else EditKnowledge(c,tx,w,q);
         if (q.Action is "refresh" or "resume" or "forget" or "withdraw" or "pause") MapWorkspace(w);
-        StoreWorkspace(c,tx,w);
-        object result=Describe(c,tx,w);tx.Commit();return result;
+        if(prior==null || prior!=Wire.Serialize(w)) StoreWorkspace(c,tx,w);
+        object result=Describe(c,tx,w,q.Compact);tx.Commit();
+        if(previousPair!=null)
+        {
+            try { File.Delete(previousPair); }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException) { /* Superseded credential is already invalid. */ }
+        }
+        return result;
+    }
+
+    private object MoveDirectory(SqliteConnection c,SqliteTransaction tx,Workspace w,KnowledgeRequest q,string path)
+    {
+        int pos=w.Shelves.FindIndex(s=>s.Id==q.Id);
+        if(pos<0 || w.Shelves[pos].Paused || q.SourceId!=null || !Directory.Exists(path) ||
+           InPlace.Under(path,Root) || InPlace.Under(Root,path) || w.Shelves.Any(s=>InPlace.Under(path,s.Path)||InPlace.Under(s.Path,path)))
+            throw new ContractException("relink_conflict");
+        var shelf=w.Shelves[pos];
+        var before=w.Items.Values.Where(b=>b.ShelfId==q.Id).ToArray();
+        if(before.Length==0 || before.Any(b=>!InPlace.Under(b.Path,shelf.Path)||InPlace.Same(b.Path,shelf.Path)))
+            throw new ContractException("relink_conflict");
+        void CheckOld()
+        {
+            try { File.GetAttributes(shelf.Path);throw new ContractException("relink_conflict"); }
+            catch(FileNotFoundException) { }
+            catch(DirectoryNotFoundException) { }
+        }
+        CheckOld();
+        var files=InPlace.Scan(path);
+        var targets=files.ToDictionary(x=>x.Path,StringComparer.OrdinalIgnoreCase);
+        if(files.Length!=before.Length || files.Any(f=>f.Error!=null)) throw new ContractException("relink_conflict");
+        foreach(var b in before)
+        {
+            string next=Path.Combine(path,Path.GetRelativePath(shelf.Path,b.Path));
+            if(!targets.TryGetValue(next,out var f) || f.Hash!=b.Hash) throw new ContractException("relink_conflict");
+            w.Items[b.SourceId]=b with {Path=f.Path,Grant=null,Links=null,State=b.State=="withdrawn"?b.State:"ready"};
+        }
+        string token=InPlace.Digest(Wire.Serialize(new { library=Meta(c,"library_id",tx),w.Sequence,path,files,q.Id }));
+        if(q.Action=="preview") return new {token,files,missing=Array.Empty<string>(),changes=files.Select(f=>new {f.Path,change="moved"})};
+        if(q.Token!=token || !files.SequenceEqual(InPlace.Scan(path))) throw new ContractException("changed_since_preview");
+        CheckOld();w.Shelves[pos]=shelf with {Path=path};
+        MapWorkspace(w);StoreWorkspace(c,tx,w);tx.Commit();return new {w.Sequence,moved=files.Length};
     }
 
     private static void Recheck(Workspace w,string? shelf)
@@ -161,7 +253,10 @@ public sealed partial class Catalog
     private static void Revoke(SqliteConnection c,SqliteTransaction tx,Workspace w,Binding b)
     {
         Run(c,tx,"UPDATE sources SET withdrawn=1 WHERE id=$id",("$id",b.SourceId));
+        Invalidate(w,b.SourceId);
         w.Items[b.SourceId]=b with {Grant=null,State="withdrawn",Links=null};
+        foreach(var target in w.Items.Values.Where(x=>x.Links?.Any(l=>l.NavigationId==b.SourceId)==true).ToArray())
+            w.Items[target.SourceId]=target with {Links=target.Links!.Where(l=>l.NavigationId!=b.SourceId).ToArray()};
     }
     private static void MapWorkspace(Workspace w)
     {
@@ -245,7 +340,7 @@ public sealed partial class Catalog
         foreach(var b in w.Items.Values.ToArray())
             if(previous.Items.TryGetValue(b.SourceId,out var before) && before.RevisionId==b.RevisionId && Current(b) && !Withdrawn(c,tx,b.SourceId))
             {
-                w.Items[b.SourceId]=b with {Category=before.Category,Topics=before.Topics,Project=before.Project,Starred=before.Starred,Note=before.Note,NoteRevision=before.NoteRevision};restored++;
+                w.Items[b.SourceId]=b with {Category=before.Category,Topics=before.Topics,Project=before.Project,Starred=before.Starred,Note=before.Note,ManualTopics=before.ManualTopics,NoteRevision=before.NoteRevision};restored++;
             }
         StoreWorkspace(c,tx,w);tx.Commit();return new {restored, skipped=w.Items.Count-restored};
     }

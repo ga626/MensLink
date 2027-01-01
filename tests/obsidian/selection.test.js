@@ -2,7 +2,7 @@
 const {test}=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),{spawnSync}=require("node:child_process");
 const repo=path.resolve(__dirname,"../..");
-const runtime=path.join(repo,"local/toolchains/dotnet");
+const runtime=process.env.DOTNET_ROOT||path.join(repo,"local/toolchains/dotnet");
 const cli=process.env.MENSLINK_SELECTION_CLI||path.join(repo,"apps/MensLink.Cli/bin/Debug/net10.0/menslink.dll");
 function call(command,value){
   const args=cli.endsWith(".dll")?[cli]:[];

@@ -9,7 +9,7 @@ public sealed record KnowledgeRequest(string Action, string? Path = null, string
     string? SourceId = null, string? RevisionId = null, string? Id = null, string? Project = null,
     string[]? Topics = null, string? Text = null, string? Scope = null, string? ExpiresAt = null,
     string? OtherId = null, string? Kind = null, string? ChunkId = null, bool? Enabled = null,
-    ReadRequest? Read = null, string? Expected = null, string? OtherRevision = null);
+    ReadRequest? Read = null, string? Expected = null, string? OtherRevision = null, bool Compact = false);
 
 public sealed record FileStamp(string Path, long Size, long Modified, string? Hash, string? Error);
 public sealed record RangeLink(string SourceId, string VersionId, string TextVersionId, string File,

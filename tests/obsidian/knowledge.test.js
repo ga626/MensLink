@@ -82,7 +82,7 @@ async function client(t,pair){
 test('独立 MCP：空库、灰鲸拒绝、松针、分页、固定续读、撤权、断线与重连',async t=>{
  const {run,index,write,lib,data,read}=setup(t);const pair=run('pair');const id={library_id:lib};
  const serve=()=>processFor(t,[cli,'serve','--data-root',data]);let host=serve();
- const tool=await client(t,pair.pair_file);const unpaired=await client(t);
+ const tool=await client(t,pair.pair_file);const unpaired=await client(t);assert.equal((await tool('status',{})).library_id,lib);
  assert.equal((await unpaired('status',id)).error,'pair_required');assert.equal((await tool('status',id)).index_state,'not_indexed');
  const body='# 条件\n'+pine+'\n'+('松针🌲正文\n'.repeat(650))+'## 更正\n只有末尾例外';
  const a=write('报告.md',body);write('灰鲸.md','灰鲸草稿');const items=index();const b=items.find(x=>x.path===a),privateFile=items.find(x=>x!==b);
@@ -205,4 +205,55 @@ test('10001 来源、约 6 MB 的导航：完整校验和首尾定位，超限�
  const tooMany=Array(16385).fill(segment('合卷.md','',parts[0],'S'));write('导航.md',navigation(tooMany));
  const failed=index();assert.equal(failed.find(x=>x.path.endsWith('导航.md')).map_issue,'map_row_limit');assert.equal(failed.find(x=>x.path.endsWith('合卷.md')).links,null);
  assert.equal(read('search',{query:'第10000篇',mode:'lexical'}).hits.length,1);
+});
+
+test('跨页复制和旧入口回放使用同一字符区间；重开、失效替代和记忆独立命中',t=>{
+ const {call,write,read,index,run}=setup(t);
+ const text='甲🌲'.repeat(2300)+'最后一段明确更正';const file=write('甲.md',text);write('乙.md','替代口径');
+ const items=index(),a=items.find(x=>x.path===file),b=items.find(x=>x!==a);
+ const q={query:'最后一段',mode:'lexical'},hit=read('search',q).hits[0];
+ const ref={...bind(hit),chunk_id:hit.chunk_id};const args={...ref,start_char:0,max_chars:3000};const first=read('fetch',args);
+ const before=run('list').sequence;assert.equal(run('refresh').sequence,before);
+ const second=read('fetch',{...args,cursor:first.next_cursor}).hit;
+ const replay={operation:'fetch',...ref,start_char:second.locator.start_char,end_char:second.locator.end_char};
+ assert.equal(call('catalog',replay).hit.excerpt,second.excerpt);assert.equal(call('catalog',{...replay,end_char:999999}).error,'invalid_argument');
+ const mem=run('extract',ref).insights[0].entry;
+ const v=run('review',{id:mem.id,expected:String(run('list').sequence),text:'仅记忆可见文字'});
+ run('approve',{id:mem.id,expected:String(v.sequence),scope:a.project});
+ const result=read('search',{query:'仅记忆可见文字',mode:'lexical',project:a.project});
+ assert.equal(result.total_hits,0);assert.equal(result.result_status,'evidence_candidates');assert.ok(result.memories[0].start_char>1000);
+ const edge={...bind(a),other_id:b.source_id,other_revision:b.revision_id};run('relate',{...edge,kind:'replaced_by'});run('withdraw',bind(b));
+ assert.equal(run('relate',{...edge,kind:'remove'}).insights[0].validity,'stale');assert.equal(read('search',q).hits.length,1);
+ call('catalog',{operation:'withdraw',source_id:a.source_id});assert.ok(call('catalog',replay).error);assert.equal(run('list').items.find(x=>x.source_id===a.source_id).state,'withdrawn');
+});
+
+test('部分授权和导航变更不泄漏原始映射；失去配对文件立即拒绝现有桥',async t=>{
+ const {run,index,write,lib,data,dir,read}=setup(t);const nav=write('导航.md',navigation([segment('正文.md','',pine,'私有原始编号')]));write('正文.md',pine);
+ const items=index(),a=items.find(x=>x.path===nav),b=items.find(x=>x!==a);
+ const pair=run('pair');processFor(t,[cli,'serve','--data-root',data]);const tool=await client(t,pair.pair_file);
+ run('grant',bind(a));const found=await tool('search',{library_id:lib,query:'导航'});assert.equal(found.hits.length,1);assert.ok(!JSON.stringify(found).includes('私有原始编号'));
+ const h=found.hits[0];const body=await tool('fetch',{library_id:lib,...bind(h),chunk_id:h.chunk_id,start_char:0});assert.equal(body.hit.excerpt,'# 导航\n');
+ run('grant',bind(b));assert.equal((await tool('search',{library_id:lib,query:'松针'})).hits[0].source_ranges.length,1);
+ run('deny',bind(a));assert.equal((await tool('search',{library_id:lib,query:'松针'})).hits[0].source_ranges.length,0);
+ fs.appendFileSync(nav,'变化');assert.ok(!run('list',{compact:true}).items.find(x=>x.path===b.path).link_count);
+ fs.unlinkSync(pair.pair_file);assert.equal((await tool('status',{library_id:lib})).error,'pair_required');assert.equal(run('list').pair_file,null);
+ assert.equal(read('search',{query:'松针'}).hits.length,1);
+});
+
+test('旧导入与原地登记复用来源；目录整体改名需复核每份原文，保留批注和撤销',t=>{
+ const {run,call,write,index,read,dir,root,data}=setup(t);
+ const file=write('原件.md',pine);write('夹/同名.md','灰鲸');
+ function legacy(command,args){const r=spawnSync(sdk,[cli,command,'--data-root',data,...args],{windowsHide:true,env,encoding:'utf8'});return command==='preview'?r.stdout:JSON.parse(r.stdout);}
+ const manifest=path.join(root,'manifest.json');fs.writeFileSync(manifest,legacy('preview',['--root',dir,'--file',file]));
+ const old=legacy('import',['--manifest',manifest]);const items=index(),a=items.find(x=>x.path===file),b=items.find(x=>x!==a);
+ assert.ok(old.source_id);assert.equal(old.source_id,a.source_id);assert.equal(read('search',{query:'松针'}).source_count,1);
+ assert.equal(legacy('import',['--manifest',manifest]).source_id,a.source_id);
+ run('organize',{...bind(a),text:'原批注',expected:String(run('list').sequence)});run('grant',bind(a));run('withdraw',bind(b));
+ const moved=path.join(root,'迁移');const input={id:a.shelf_id,path:moved};fs.mkdirSync(path.join(moved,'夹'),{recursive:true});for(const b of items)fs.copyFileSync(b.path,path.join(moved,path.relative(dir,b.path)));
+ assert.equal(call('knowledge',{action:'preview',...input}).error,'relink_conflict');fs.renameSync(dir,path.join(root,'归档'));
+ const preview=run('preview',input);fs.writeFileSync(path.join(moved,'原件.md'),'被改动');
+ assert.equal(call('knowledge',{action:'confirm',...input,token:preview.token}).error,'relink_conflict');
+ fs.writeFileSync(path.join(moved,'原件.md'),pine);const check=run('preview',input);run('confirm',{...input,token:check.token});
+ const current=run('list').items.find(x=>x.source_id===a.source_id);assert.equal(current.note,'原批注');assert.equal(current.grant,null);
+ assert.equal(read('search',{query:'松针'}).hits[0].revision_id,a.revision_id);assert.equal(read('search',{query:'灰鲸'}).hits.length,0);
 });

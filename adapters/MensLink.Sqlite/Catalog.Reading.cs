@@ -11,6 +11,7 @@ public sealed partial class Catalog
         private Heading[]? outline;
         public Heading[] Headings => outline??=KnowledgeText.Outline(Text);
         public int MapStart {get;}=MapBoundary(Text);
+        public int Length {get;}=Wire.Length(Text);
         private static int MapBoundary(string text)
         {
             int pos=text.LastIndexOf("```kr-source-map-v1\n",StringComparison.Ordinal);
@@ -32,8 +33,9 @@ public sealed partial class Catalog
         Dictionary<string,object?> response,string select,string epoch)
     {
         var w=workspace??new();
-        if(agent && (workspace!=null || q.Pair!=null) && (q.Pair==null || InPlace.Digest(q.Pair)!=w.PairHash)) throw new ContractException("pair_required");
+        if(agent && (workspace!=null || q.Pair!=null) && (q.Pair==null || InPlace.Digest(q.Pair)!=w.PairHash || PairPath(w)==null)) throw new ContractException("pair_required");
         if(q.Operation is not ("status" or "fetch" or "search") || q.Limit is <1 or >20 || q.Mode is not (null or "hybrid" or "lexical" or "semantic") || q.OutlinePage<0) throw new ContractException("invalid_argument");
+        if(q.EndChar!=null && q.Operation!="fetch") throw new ContractException("invalid_argument");
         if(q.Operation!="status" && !w.SearchEnabled) throw new ContractException("search_disabled");
         if(q.Operation=="fetch" && (!Guid.TryParse(q.SourceId,out _)||!Guid.TryParse(q.RevisionId,out _)||!Guid.TryParse(q.ChunkId,out _))) throw new ContractException("invalid_argument");
         var docs=new Dictionary<string,Document>();var verified=new Dictionary<string,Binding>();int pending=0;
@@ -59,7 +61,14 @@ public sealed partial class Catalog
                 }
                 if(q.SourceId!=null && q.SourceId!=id || q.Operation=="fetch" && rev!=q.RevisionId || q.Operation=="search" && b?.Replacement!=null) continue;
                 if(q.Project!=null && b?.Project!=q.Project || q.Topic!=null && b?.Topics.Contains(q.Topic)!=true && b?.Category!=q.Topic || Date(captured)<since || Date(captured)>until) continue;
-                docs[id]=new(id,rev,rows.GetString(1),captured,rows.GetString(5),b);
+                string text=q.Operation=="status"?"":rows.GetString(5);
+                // A grant to the navigation prose does not grant raw machine metadata for all siblings.
+                if(agent && text.Contains("```kr-source-map-",StringComparison.Ordinal))
+                {
+                    int fence=text.IndexOf("```kr-source-map-",StringComparison.Ordinal);
+                    text=text[..fence];
+                }
+                docs[id]=new(id,rev,rows.GetString(1),captured,text,b);
             }
         }
         string key=CursorKey(q,epoch,generation,agent,InPlace.Digest(string.Join(',',docs.Keys)));
@@ -68,6 +77,16 @@ public sealed partial class Catalog
         if(File.Exists(Path.Combine(Root,"index.active")))
         {
             response["index_state"]="indexing";
+            if(!agent && q.Operation=="status")
+            {
+                try
+                {
+                    using var file=new FileStream(Path.Combine(Root,"index.active"),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+                    using var buffer=new BinaryReader(file);
+                    response["progress"]=new {processed=buffer.ReadInt32(),total=buffer.ReadInt32()};
+                }
+                catch(IOException) { /* finalizing, refreshing or already committed */ }
+            }
             response["coverage_gaps"]=new[]{"indexing"};
         }
         response["result_status"]="evidence_candidates";
@@ -76,7 +95,7 @@ public sealed partial class Catalog
         {
             response["source_count"]=docs.Count;response["pending_count"]=pending;
             response["capabilities"]=new[]{"md_utf8","txt_utf8","lexical","local_concepts","cursor","outline","continuous_text","source_map_v1"};
-            response["paired"]=w.PairHash!=null;
+            response["paired"]=PairPath(w)!=null;
         }
         else if(q.Operation=="fetch")
         {
@@ -101,7 +120,8 @@ public sealed partial class Catalog
     {
         var runes=doc.Text.EnumerateRunes().ToArray();
         int start=q.Cursor!=null?Offset(q.Cursor,key):q.StartChar??System.Text.Json.JsonSerializer.SerializeToElement(hit["locator"]).GetProperty("start_char").GetInt32();
-        if(start<0 || start>=runes.Length) throw new ContractException("invalid_argument");
+        int stop=q.EndChar??runes.Length;
+        if(q.EndChar!=null && q.StartChar==null || stop>runes.Length || start<0 || start>=stop) throw new ContractException("invalid_argument");
         int line=1+runes.AsSpan(0,start).Count(new Rune('\n'));
         response["hit"]=hit;response["total_chars"]=runes.Length;
         response["heading_count"]=doc.Headings.Length;
@@ -112,7 +132,7 @@ public sealed partial class Catalog
             response["next_outline_page"]=doc.Headings.Length>(page+1)*12?page+1:null;
         }
         response["section"]=doc.Headings.LastOrDefault(h=>h.StartChar<=start);
-        int n=q.StartChar==null&&q.Cursor==null?Wire.Length((string)hit["excerpt"]!):Math.Min(q.MaxChars,runes.Length-start);
+        int n=q.StartChar==null&&q.Cursor==null?Math.Min(stop-start,Wire.Length((string)hit["excerpt"]!)):Math.Min(q.MaxChars,stop-start);
         var nextParts=verified.Values.SelectMany(b=>(b.Links??[]).Where(x=>verified.GetValueOrDefault(x.NavigationId)?.RevisionId==x.NavigationRevision)
             .Select(x=>(Binding:b,Part:x))).ToLookup(x=>(x.Part.SourceId,x.Part.VersionId,x.Part.TextVersionId,x.Part.RawStart));
         while(n>0)
@@ -133,9 +153,13 @@ public sealed partial class Catalog
                 }
             }
             hit["continuations"]=continuations;
-            response["has_more"]=response["truncated"]=end<runes.Length;response["next_cursor"]=end<runes.Length?$"{key}:{end}":null;
+            response["has_more"]=response["truncated"]=end<stop;response["next_cursor"]=end<stop?$"{key}:{end}":null;
             int excess=Wire.Length(Wire.Serialize(response))-q.MaxChars;
-            if(excess<=0) return;
+            if(excess<=0)
+            {
+                if(q.EndChar!=null && end!=stop) throw new ContractException("budget_too_small");
+                return;
+            }
             n=Math.Max(n/2,n-excess-5);
         }
         throw new ContractException("budget_too_small");
@@ -162,7 +186,17 @@ public sealed partial class Catalog
                 if(!docs.TryGetValue(row.GetString(0),out var d)) continue;
                 int start=row.GetInt32(10);string text=row.GetString(9);
                 if((mode=="lexical" || start>=d.MapStart) && !text.Contains(query,StringComparison.OrdinalIgnoreCase)) continue;
-                data.Add(new(d,Hit(row),start,row.GetInt32(11),text));
+                var hit=Hit(row);int end=row.GetInt32(11);
+                if(agent && end>d.Length)
+                {
+                    if(start>=d.Length) continue;
+                    text=Wire.Slice(text,d.Length-start);end=d.Length;
+                    if(mode=="lexical" && !text.Contains(query,StringComparison.OrdinalIgnoreCase)) continue;
+                    hit["excerpt"]=text;
+                    hit["locator"]=new {kind="text",start_char=start,end_char=end,line_start=row.GetInt32(12),line_end=row.GetInt32(12)+text.Count(ch=>ch=='\n')};
+                    hit["citation"]=$"menslink:{d.Id}/{d.Revision}/{row.GetString(8)}#chars={start}-{end}";
+                }
+                data.Add(new(d,hit,start,end,text));
             }
         }
         bool Has(string body,string term)=>body.Contains(term,StringComparison.OrdinalIgnoreCase);
@@ -202,17 +236,21 @@ public sealed partial class Catalog
         var ranked=scored.OrderByDescending(x=>x.Score).ThenBy(x=>x.P.Doc.Id,StringComparer.Ordinal).ThenBy(x=>x.P.Start).ToArray();
         int offset=Offset(q.Cursor,key);
         if(offset>ranked.Length) throw new ContractException("cursor_expired");
+        int memoryCount=0;
         if(!agent && q.Project!=null)
         {
-            response["memories"]=w.Insights.Values.Where(x=>x.State=="approved" && x.Scope==q.Project && (x.ExpiresAt==null || x.ExpiresAt>DateTimeOffset.UtcNow) &&
+            var memories=w.Insights.Values.Where(x=>!x.Invalidated && x.State=="approved" && x.Scope==q.Project && (x.ExpiresAt==null || x.ExpiresAt>DateTimeOffset.UtcNow) &&
                 docs.GetValueOrDefault(x.SourceId)?.Revision==x.RevisionId && Has(x.Text,query)).Take(5)
-                .Select(x=>new {x.Id,x.Scope,x.SourceId,x.RevisionId,x.ChunkId,excerpt=Wire.Slice(x.Text,250)}).ToArray();
+                .Select(x=>new {x.Id,x.Scope,x.SourceId,x.RevisionId,x.ChunkId,excerpt=Wire.Slice(x.Text,250),
+                    start_char=int.Parse(Scalar(c,tx,"SELECT start_char FROM chunks WHERE id=$id",("$id",x.ChunkId))!)}).ToArray();
+            memoryCount=memories.Length;
+            response["memories"]=memories;
         }
         response["engine_mode"]=mode;response["ranking"]="literal_idf_local_concepts_v1";
         response["total_hits"]=ranked.Length; response["source_count"]=ranked.Select(x=>x.P.Doc.Id).Distinct().Count();
         var hits=new List<Dictionary<string,object?>>();response["hits"]=hits;
-        response["result_status"]=ranked.Length==0?"insufficient_evidence":"evidence_candidates";
-        response["reason_codes"]=ranked.Length>0?Array.Empty<string>():new[]{(string)response["index_state"]! =="ready"?"no_hits":(string)response["index_state"]!};
+        response["result_status"]=ranked.Length+memoryCount==0?"insufficient_evidence":"evidence_candidates";
+        response["reason_codes"]=ranked.Length+memoryCount>0?Array.Empty<string>():new[]{(string)response["index_state"]! =="ready"?"no_hits":(string)response["index_state"]!};
         foreach(var (p,score,pos,reason) in ranked.Skip(offset).Take(q.Limit))
         {
             var hit=p.Hit;
@@ -235,7 +273,23 @@ public sealed partial class Catalog
             response["truncated"]=next<ranked.Length;response["next_cursor"]=next<ranked.Length?$"{key}:{next}":null;
             if(hits.Count==0 && offset<ranked.Length) throw new ContractException("budget_too_small");
             if(Wire.Length(Wire.Serialize(response))<=q.MaxChars || hits.Count==0) break;
-            hits.RemoveAt(hits.Count-1);
+            if(hits.Count==1)
+            {
+                var (passage,_,position,_)=ranked[offset];
+                var hit=hits[0];
+                int size=Wire.Length((string)hit["excerpt"]!)/2;
+                if(size<Math.Max(1,Wire.Length(query))) throw new ContractException("budget_too_small");
+                int begin=Math.Clamp(position-passage.Start-(size-Wire.Length(query))/2,0,passage.End-passage.Start-size);
+                string prefix=Wire.Slice(passage.Text,begin);
+                string slice=Wire.Slice(passage.Text[prefix.Length..],size);
+                // Derive line numbers from immutable text even when the budget needs multiple reductions.
+                int start=passage.Start+begin,end=start+size;
+                int line=1+Wire.Slice(passage.Doc.Text,start).Count(ch=>ch=='\n');
+                hit["excerpt"]=slice;hit["excerpt_truncated"]=true;
+                hit["locator"]=new {kind="text",start_char=start,end_char=end,line_start=line,line_end=line+slice.Count(ch=>ch=='\n')};
+                hit["citation"]=$"menslink:{passage.Doc.Id}/{passage.Doc.Revision}/{hit["chunk_id"]}#chars={start}-{end}";
+            }
+            else hits.RemoveAt(hits.Count-1);
         }
     }
 }

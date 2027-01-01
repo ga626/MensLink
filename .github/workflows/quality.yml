@@ -26,13 +26,14 @@ jobs:
           node --check integrations/obsidian/main.js
           node --check integrations/obsidian/reader.js
           node --test tests/obsidian/reader.test.js
-          python3 -m py_compile scripts/package_preview.py scripts/start_preview.py
+          python3 -m py_compile scripts/package_preview.py scripts/start_preview.py scripts/install_dev.py scripts/verify_candidate.py scripts/check_dev_switch.py
   foundation:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
+      NUGET_PACKAGES: ${{ github.workspace }}/local/nuget
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -51,7 +52,9 @@ jobs:
         run: dotnet build MensLink.slnx --no-restore
       - name: Core contracts
         run: dotnet run --no-build --project tests/MensLink.Checks
-      - name: Refinement persistence and UI contracts
-        run: node --test tests/obsidian/refinement.test.js tests/obsidian/workflow.test.js
       - name: MCP protocol contracts
         run: dotnet run --no-build --project tests/MensLink.McpChecks
+      - name: Freeze development package at checked-out commit
+        run: python -X utf8 scripts/package_preview.py --ci --label ci
+      - name: Verify package, isolated switch and noninteractive Obsidian suite
+        run: python -X utf8 scripts/verify_candidate.py --ci --label ci

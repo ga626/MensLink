@@ -1,7 +1,7 @@
 "use strict";
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),{spawnSync}=require("node:child_process"),{createHash}=require("node:crypto");
 const ui=require("../../integrations/obsidian/assistant"),{createOrganizationHost}=require("../../integrations/obsidian/organization-host");
-const repo=path.resolve(__dirname,"../.."),runtime=path.join(repo,"local/toolchains/dotnet"),cli=process.env.MENSLINK_SELECTION_CLI||path.join(repo,"apps/MensLink.Cli/bin/Debug/net10.0/menslink.dll");
+const repo=path.resolve(__dirname,"../.."),runtime=process.env.DOTNET_ROOT||path.join(repo,"local/toolchains/dotnet"),cli=process.env.MENSLINK_SELECTION_CLI||path.join(repo,"apps/MensLink.Cli/bin/Debug/net10.0/menslink.dll");
 const hash=text=>createHash("sha256").update(text).digest("hex");
 test("场景适配器走真实CLI合同，只匹配选中正文，拒绝私人内容与越界请求",()=>{
  function call(request){const r=spawnSync(cli.endsWith(".dll")?path.join(runtime,"dotnet.exe"):cli,[...(cli.endsWith(".dll")?[cli]:[]),"organization-proposal","--request","-"],{input:JSON.stringify(request),encoding:"utf8",windowsHide:true,timeout:15000,env:{...process.env,DOTNET_ROOT:runtime,DOTNET_ROOT_X64:runtime}});assert.ifError(r.error);return JSON.parse(r.stdout);}

@@ -235,7 +235,8 @@ Check("数据库快照校验、只恢复新副本与拒绝损坏", () =>
     var hit=Read(original,"人工").GetProperty("hits")[0];
     original.Withdraw(imported["source_id"]!.ToString()!);
     string target=Path.Combine(work,"restored-copy");backups.Execute(new("restore-copy",Id:backup.Id,TargetRoot:target));
-    var restored=new Catalog(target);Assert(restored.LibraryId==original.LibraryId);Assert(Read(restored,"人工").GetProperty("hits").GetArrayLength()==1);
+    var restored=new Catalog(target);Assert(restored.LibraryId==original.LibraryId);Assert(Read(restored,"人工").GetProperty("hits").GetArrayLength()==0,"恢复旧库不得重新授权助手");
+    Assert(Wire.Parse<JsonElement>(restored.Read(new("search",restored.LibraryId,Query:"人工"),agent:false)).GetProperty("hits").GetArrayLength()==1,"本机保留可核对的旧数据");
     Assert(Read(original,"人工").GetProperty("hits").GetArrayLength()==0,"不覆盖运行库");
     Assert(new CollectionQueueStore(target).Execute(new("list")).Paused);
     Assert(new CollectionQueueStore(target).Execute(new("list")).Tasks[0].State=="paused");

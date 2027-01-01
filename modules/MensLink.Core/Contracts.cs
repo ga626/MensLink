@@ -18,7 +18,7 @@ public sealed record ReadRequest(string Operation, string LibraryId, string? Que
     string? SourceId = null, string? RevisionId = null, string? ChunkId = null,
     int Limit = 8, int MaxChars = 6000, string? Cursor = null, int? StartChar = null,
     string? Mode = null, string? Project = null, string? Topic = null, string? Since = null,
-    string? Until = null, string? Pair = null, int? OutlinePage = null);
+    string? Until = null, string? Pair = null, int? OutlinePage = null, int? EndChar = null);
 
 public static class Wire
 {

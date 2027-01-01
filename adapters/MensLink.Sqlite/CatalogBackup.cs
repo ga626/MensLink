@@ -93,8 +93,16 @@ public sealed class CatalogBackup(string root)
                 state["pair_hash"]=null;state["pair_file"]=null;state["search_enabled"]=false;
                 foreach(var b in state["items"]!.AsObject()) { b.Value!["grant"]=null;b.Value["state"]="withdrawn"; }
                 foreach(var x in state["insights"]!.AsObject()) x.Value!["state"]="revoked";
-                cmd.CommandText="UPDATE meta SET value=$state WHERE key='workspace_v1'; UPDATE sources SET agent_allowed=0; UPDATE sources SET withdrawn=1 WHERE uri LIKE 'indexed:%'; UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key IN ('generation','policy_epoch')";
+                cmd.CommandText="UPDATE meta SET value=$state WHERE key='workspace_v1'; UPDATE sources SET withdrawn=1 WHERE uri LIKE 'indexed:%'; UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key IN ('generation','policy_epoch')";
                 cmd.Parameters.AddWithValue("$state",state.ToJsonString());cmd.ExecuteNonQuery();cmd.Parameters.Clear();
+            }
+            cmd.CommandText="UPDATE sources SET agent_allowed=0; UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='policy_epoch'";
+            cmd.ExecuteNonQuery();
+            cmd.CommandText="SELECT name FROM sqlite_master WHERE type='table' AND name='memory_entries'";
+            if(cmd.ExecuteScalar()!=null)
+            {
+                cmd.CommandText="UPDATE memory_entries SET state='revoked',revision=revision+1,payload=json_set(payload,'$.state','revoked','$.revision',revision+1,'$.validity','revoked') WHERE state='approved'";
+                cmd.ExecuteNonQuery();
             }
             cmd.CommandText = "INSERT INTO meta VALUES('collection_queue_paused','true') ON CONFLICT(key) DO UPDATE SET value='true'"; cmd.ExecuteNonQuery();
         }

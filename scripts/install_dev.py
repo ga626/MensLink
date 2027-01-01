@@ -9,21 +9,46 @@ import shutil
 import sqlite3
 import subprocess
 import uuid
+import re
+import stat
+from contextlib import closing
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = "menslink-dev"
+RUNTIME = ROOT / "local/toolchains/dotnet"
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def validate_candidate(candidate):
+def plain(path):
+    if path.is_symlink() or path.exists() and getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("Linked path refused: " + path.name)
+    return path
+
+
+def read_json(path):
+    return json.loads(plain(path).read_text(encoding="utf-8-sig"))
+
+
+def validate_candidate(candidate, *, historical=False):
+    plain(candidate)
+    for entry in candidate.rglob("*"):
+        plain(entry)
     manifest = json.loads((candidate / "candidate.json").read_text(encoding="utf-8"))
     if (manifest.get("channel") != "dev" or manifest.get("plugin_id") != PLUGIN
             or manifest.get("kind") != "synthetic_development_preview"):
         raise ValueError("Expected a MensLink dev candidate")
+    if manifest.get("schema") != "menslink-preview-candidate/v1" or not re.fullmatch("[0-9a-f]{40}", manifest["source_sha"]):
+        raise ValueError("Unrecognized candidate schema or source")
     files = manifest["files"]
+    if not historical:
+        expected = {"plugin/knowledge.js", "plugin/favorite-sync.js", "plugin/favorites.js", "plugin/favorites-legacy.js",
+                    "plugin/picker.js", "plugin/picker.ps1", "plugin/assistant.css", "browser/manifest.json", "cli/menslink.dll",
+                    "mcp/menslink-mcp.dll", "mcp/menslink-mcp.runtimeconfig.json", "cli/menslink.runtimeconfig.json"}
+        if not expected.issubset(files):
+            raise ValueError("Missing knowledge, favorites, picker or read bridge")
     if not {"plugin/organization.js", "plugin/organization-host.js"}.issubset(files):
         raise ValueError("Organization interface missing from candidate")
     required = {"plugin/main.js", "plugin/reader.js", "plugin/styles.css", "plugin/manifest.json", "plugin/collection.js", "plugin/collection-queue.js", "plugin/refinement.js", "plugin/refinement-host.js", "plugin/refinement.css", "plugin/workflow.js", "plugin/collection.css", "plugin/assistant.js", "plugin/host.js", "plugin/processing.js", "cli/menslink.exe"}
@@ -44,21 +69,104 @@ def validate_candidate(candidate):
     return manifest
 
 
+def previous_install(directory, vault):
+    settings = read_json(plain(directory) / "data.json")
+    root = plain(Path(settings["dataRoot"])).parent
+    if (plain(root).resolve(strict=True).parent != (ROOT / "local/dev-installs").resolve() or
+            settings.get("pluginId") != PLUGIN or settings.get("channel") != "dev" or
+            Path(settings["vaultRoot"]).resolve() != vault or Path(settings["dataRoot"]) != root / "data" or
+            Path(settings["candidateRoot"]) != root / "candidate"):
+        raise ValueError("Wrong previous channel, Vault or root")
+    plain(root / "data/catalog.sqlite")
+    manifest = validate_candidate(root / "candidate", historical=True)
+    if (settings["sourceSha"] != manifest["source_sha"] or
+            settings["candidateManifestSha256"] != digest(root / "candidate/candidate.json")):
+        raise ValueError("Previous identity mismatch")
+    for file in directory.iterdir():
+        if not plain(file).is_file() or file.name != "data.json" and digest(file) != manifest["files"].get("plugin/" + file.name):
+            raise ValueError("Unexpected previous plugin file")
+    if any(not (directory / file.name).is_file() for file in (root / "candidate/plugin").iterdir()):
+        raise ValueError("Incomplete previous installation")
+    return settings
+
+
+def offline(settings):
+    root = Path(settings["dataRoot"])
+    if os.name == "nt":
+        import ctypes
+        api = ctypes.WinDLL("kernel32", use_last_error=True)
+        pipe = r"\\.\pipe\menslink-p1-" + uuid.UUID(settings["libraryId"]).hex
+        if api.WaitNamedPipeW(pipe, 1) or ctypes.get_last_error() != 2:
+            raise RuntimeError("Stop the independent read service first")
+    with closing(sqlite3.connect((root / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        meta = dict(db.execute("SELECT key,value FROM meta"))
+        if meta["library_id"] != settings["libraryId"] or meta["schema"] != "p1-v1":
+            raise ValueError("Previous library identity mismatch")
+        if json.loads(meta.get("workspace_v1", "{}" )).get("pair_hash") or db.execute("SELECT 1 FROM sources WHERE agent_allowed<>0 LIMIT 1").fetchone():
+            raise RuntimeError("Revoke pairing and legacy Agent access before switching installations")
+        for table in ("collection_reads", "collection_jobs", "refinement_tasks"):
+            if db.execute("SELECT name FROM sqlite_master WHERE name=?", (table,)).fetchone() and db.execute(
+                    f"SELECT 1 FROM {table} WHERE state IN ('running','queued','reading') LIMIT 1").fetchone():
+                raise RuntimeError("Pause active work before switching")
+
+
+def transfer(source, destination, rollback_from=None):
+    # Always migrate a separate copy. Never downgrade the live schema in place.
+    with closing(sqlite3.connect((source / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)) as src, \
+            closing(sqlite3.connect(destination / "catalog.sqlite")) as db:
+        src.backup(db)
+        if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise RuntimeError("Snapshot integrity failed")
+        w = db.execute("SELECT value FROM meta WHERE key='workspace_v1'").fetchone()
+        if w:
+            state = json.loads(w[0]); state.update(pair_file=None, pair_hash=None, sequence=state["sequence"]+1)
+            for item in state["items"].values():
+                item["grant"] = None
+            if rollback_from:
+                state["search_enabled"] = False
+                for insight in state["insights"].values():
+                    insight["state"] = "revoked"
+            db.execute("UPDATE meta SET value=? WHERE key='workspace_v1'", (json.dumps(state, ensure_ascii=False),))
+        if rollback_from:
+            with closing(sqlite3.connect((rollback_from / "catalog.sqlite").as_uri() + "?mode=ro", uri=True)) as live:
+                permitted = set(live.execute("SELECT id,revision_id FROM sources WHERE withdrawn=0"))
+                current = live.execute("SELECT value FROM meta WHERE key='workspace_v1'").fetchone()
+                protected = set(json.loads(current[0])["items"]) if current else set()
+            for key, rev in db.execute("SELECT id,revision_id FROM sources").fetchall():
+                if key in protected or (key, rev) not in permitted:
+                    db.execute("UPDATE sources SET withdrawn=1 WHERE id=?", (key,))
+            if db.execute("SELECT name FROM sqlite_master WHERE name='memory_entries'").fetchone():
+                for key, rev, raw in db.execute("SELECT id,revision,payload FROM memory_entries WHERE state='approved'").fetchall():
+                    payload = json.loads(raw); payload.update(state="revoked", revision=rev+1, validity="revoked")
+                    db.execute("UPDATE memory_entries SET state='revoked',revision=?,payload=? WHERE id=?", (rev+1, json.dumps(payload), key))
+        db.execute("UPDATE sources SET agent_allowed=0")
+        db.execute("UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key IN ('policy_epoch','generation')")
+        db.commit()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--candidate", type=Path)
+    mode.add_argument("--rollback", action="store_true", help="Switch to a separate copy of the preceding installation")
+    mode.add_argument("--uninstall-keep-data", action="store_true")
+    parser.add_argument("--manifest-sha256", required=True)
+    parser.add_argument("--vault-path", required=True, type=Path)
     parser.add_argument("--obsidian-cli", type=Path, required=True)
     parser.add_argument("--vault", required=True, help="已打开的目标库名称")
     parser.add_argument("--scenario-provider", action="store_true", help="启用仅匹配合成资料的场景响应适配器，不导入资料")
     args = parser.parse_args()
-    candidate = args.candidate.resolve(strict=True)
-    manifest = validate_candidate(candidate)
-    if not args.obsidian_cli.is_file():
+    vault_expected = plain(args.vault_path).resolve(strict=True)
+    candidate = plain(args.candidate).resolve(strict=True) if args.candidate else None
+    if candidate:
+        validate_candidate(candidate)
+        if digest(candidate / "candidate.json") != args.manifest_sha256:
+            raise ValueError("Candidate differs from the reviewed manifest")
+    if not args.obsidian_cli.is_absolute() or not args.obsidian_cli.is_file():
         raise ValueError("Obsidian CLI missing")
     work = ROOT / "local/dev-installs" / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6])
     work.mkdir(parents=True)
-    receipt = {"schema": "menslink-dev-install/v1", "result": "preparing", "source_sha": manifest["source_sha"],
-               "candidate_manifest_sha256": digest(candidate / "candidate.json"), "commands": [],
+    receipt = {"schema": "menslink-dev-install/v1", "result": "preparing", "expected_digest": args.manifest_sha256, "commands": [],
                "limits": ["no automatic content import", "project runtime required", "no stable release or native Codex integration"]}
 
     def save():
@@ -68,7 +176,7 @@ def main():
         result = subprocess.run(list(map(str, argv)), capture_output=True, text=True, encoding="utf-8", env=env,
                                 timeout=30, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         receipt["commands"].append({"argv": list(map(str, argv)), "exit_code": result.returncode,
-                                    "stdout": result.stdout, "stderr": result.stderr})
+                                    "stdout_length": len(result.stdout), "stderr_length": len(result.stderr)})
         save()
         if result.returncode or result.stdout.lstrip().startswith("Error:"):
             raise RuntimeError("Command failed; see install receipt")
@@ -87,23 +195,51 @@ def main():
     if identity["restricted"]:
         raise RuntimeError("Community plugins are restricted; enable them in Obsidian before installation")
     vault = Path(identity["vault"]).resolve(strict=True)
-    config = (vault / identity["configDir"]).resolve(strict=True)
+    if vault != vault_expected or Path(identity["configDir"]).name != identity["configDir"]:
+        raise ValueError("Wrong Vault or config directory")
+    config = plain(vault / identity["configDir"]).resolve(strict=True)
     if not config.is_relative_to(vault) or config == vault or config.is_symlink():
         raise ValueError("Unexpected Vault config directory")
     plugins = config / "plugins"
-    plugins.mkdir(exist_ok=True)
+    plain(plugins).mkdir(exist_ok=True)
     if plugins.is_symlink() or plugins.resolve().parent != config:
         raise ValueError("Linked plugin directory refused")
-    target = plugins / PLUGIN
+    target = plain(plugins / PLUGIN)
     if target.is_symlink():
         raise ValueError("Linked dev plugin directory refused")
     receipt.update(vault=str(vault), config_dir=identity["configDir"], plugin=str(target), installation_root=str(work))
     save()
+    had_plugin = target.exists()
+    was_enabled = PLUGIN in identity["enabled"]
+    previous = previous_install(target, vault) if had_plugin else None
+    if was_enabled and not previous:
+        raise RuntimeError("Missing enabled installation")
+    restore = None
+    if not candidate:
+        if not previous or previous["candidateManifestSha256"] != args.manifest_sha256:
+            raise ValueError("Installed manifest differs from requested target")
+        prior_work = Path(previous["dataRoot"]).parent
+        if args.rollback:
+            restore = previous_install(prior_work / "previous-plugin", vault)
+            if restore["libraryId"] != previous["libraryId"]:
+                raise ValueError("Rollback belongs to another library")
+            offline(restore)
+            candidate = Path(restore["candidateRoot"])
+        else:
+            candidate = Path(previous["candidateRoot"])
+    manifest = validate_candidate(candidate, historical=not args.candidate)
+    pin = restore["candidateManifestSha256"] if restore else args.manifest_sha256
+    receipt.update(source_sha=manifest["source_sha"], candidate_manifest_sha256=pin,
+                   action="rollback" if restore else "uninstall" if args.uninstall_keep_data else "install",
+                   was_enabled=was_enabled)
+    save()
     frozen = work / "candidate"
     shutil.copytree(candidate, frozen)
-    validate_candidate(frozen)
+    validate_candidate(frozen, historical=not args.candidate)
+    if digest(frozen / "candidate.json") != pin:
+        raise RuntimeError("Frozen package changed")
     data = work / "data"
-    runtime = ROOT / "local/toolchains/dotnet"
+    runtime = RUNTIME
     env = os.environ.copy()
     env.update(DOTNET_ROOT=str(runtime), DOTNET_ROOT_X64=str(runtime))
 
@@ -118,57 +254,77 @@ def main():
                 "dataRoot": str(data), "runtimeRoot": str(runtime), "libraryId": library, "sources": sources,
                 "organizationProvider": "scenario" if args.scenario_provider else "none"}
     stage = plugins / (PLUGIN + ".stage-" + uuid.uuid4().hex[:6])
-    # 暂存不含 manifest，避免宿主提前发现第二个同 ID 插件。
-    stage.mkdir()
-    for file in (frozen / "plugin").iterdir():
-        if file.name != "manifest.json":
-            shutil.copy2(file, stage / file.name)
-    (stage / "data.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
     backup = work / "previous-plugin"
-    had_plugin = target.exists()
-    was_enabled = PLUGIN in identity["enabled"]
-    if had_plugin:
-        shutil.copytree(target, backup)
+    def check_channel(expected):
+        state = evaluate("JSON.stringify({loaded:!!app.plugins.plugins['menslink-dev'],"
+                         "source:app.plugins.plugins['menslink-dev']?.config?.sourceSha,"
+                         "digest:app.plugins.plugins['menslink-dev']?.config?.candidateManifestSha256,"
+                         "library:app.plugins.plugins['menslink-dev']?.config?.libraryId,"
+                         "root:app.plugins.plugins['menslink-dev']?.config?.dataRoot,"
+                         "enabled:[...app.plugins.enabledPlugins]})")
+        if set(state["enabled"]) - {PLUGIN} != set(identity["enabled"]) - {PLUGIN}:
+            raise RuntimeError("Other plugin states changed")
+        if state["loaded"] != bool(expected) or (PLUGIN in state["enabled"]) != bool(expected):
+            raise RuntimeError("Unexpected plugin activation state")
+        if expected and (state.get("source"),state.get("digest"),state.get("library"),state.get("root")) != (
+                expected["sourceSha"],expected["candidateManifestSha256"],expected["libraryId"],expected["dataRoot"]):
+            raise RuntimeError("Runtime identity mismatch")
+        return state
+
+    check_channel(previous if was_enabled else None)
+    if previous:
+        offline(previous)
     if (config / "community-plugins.json").exists():
         shutil.copy2(config / "community-plugins.json", work / "community-plugins.before.json")
     moved = False
     installed = False
+    disabled = False
     legacy_review = None
     try:
+        # 暂存不含 manifest，避免宿主提前发现第二个同 ID 插件。
+        if not args.uninstall_keep_data:
+            stage.mkdir()
+            for file in (frozen / "plugin").iterdir():
+                if file.name != "manifest.json":
+                    shutil.copy2(file, stage / file.name)
+            (stage / "data.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+
         if was_enabled:
-            active = evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];return JSON.stringify({busy:!!p?.Host?.favorites?.busy||!!p?.Host?.sync?.state.active||!!p?.prototypeState?.busy||!!p?.organizing||!!p?.collectionReview||!!p?.organizationReview?.saving||!!p?.aiBusy||!!p?.Refinement?.tasks.some(t=>t.state==='running')||!!p?.CollectionQueue?.tasks.some(t=>t.state==='running'),legacyReview:!!p?.organizationReview})})()")
+            active = evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];return JSON.stringify({busy:!!p?.knowledgeState?.busy||!!p?.knowledgeState?.server||!!p?.Host?.favorites?.busy||!!p?.Host?.sync?.state.active||!!p?.prototypeState?.busy||!!p?.organizing||!!p?.collectionReview||!!p?.organizationReview?.saving||!!p?.aiBusy||!!p?.Refinement?.tasks.some(t=>t.state==='running')||!!p?.CollectionQueue?.tasks.some(t=>t.state==='running'),legacyReview:!!p?.organizationReview})})()")
             if active["busy"]:
                 raise RuntimeError("Finish or cancel the active import before installing")
             if active.get("legacyReview"):
                 legacy_review = evaluate("JSON.stringify(app.plugins.plugins['menslink-dev'].organizationReview)")
                 (work / "legacy-review.json").write_text(json.dumps(legacy_review, ensure_ascii=False, indent=2), encoding="utf-8")
+            disabled = True
             obsidian("plugin:disable", "id=" + PLUGIN)
+        check_channel(None)
         if had_plugin:
-            previous = json.loads((target / "data.json").read_text(encoding="utf-8"))
-            old_data = Path(previous["dataRoot"]).resolve(strict=True)
-            if (previous.get("pluginId") != PLUGIN or Path(previous["vaultRoot"]).resolve() != vault
-                    or not old_data.is_relative_to((ROOT / "local/dev-installs").resolve())
-                    or old_data.name != "data" or old_data.is_symlink()):
-                raise ValueError("Unexpected previous development data location")
-            # SQLite backup API obtains a consistent snapshot; the old installation remains intact for rollback.
-            with sqlite3.connect((old_data / "catalog.sqlite").as_uri() + "?mode=ro", uri=True) as src:
-                with sqlite3.connect(data / "catalog.sqlite") as dest:
-                    src.backup(dest)
+            latest = previous_install(target,vault)
+            if any(latest[k]!=previous[k] for k in ("dataRoot","libraryId","candidateManifestSha256")):
+                raise RuntimeError("Previous identity changed")
+            previous = latest
+            offline(previous)
+            shutil.copytree(target, backup)
+            old_data = Path(previous["dataRoot"])
+            if args.uninstall_keep_data:
+                shutil.move(str(target), str(work / "previous-plugin-original"))
+                moved = True
+                evaluate("(async()=>{await app.plugins.loadManifests();return JSON.stringify({scanned:true})})()")
+                receipt.update(result="uninstalled_data_retained", runtime=check_channel(None), retained=str(old_data))
+                save()
+                print(json.dumps({"result": receipt["result"], "receipt": str(work / "receipt.json")}))
+                return
+            source = restore or previous
+            transfer(Path(source["dataRoot"]),data, old_data if restore else None)
             library = previous["libraryId"]
-            if cli("status").get("library_id") != library:
-                raise ValueError("Preserved library identity mismatch")
-            settings.update(libraryId=library, sources=previous.get("sources", []),
-                            collectionPrefs=previous.get("collectionPrefs", {}),
-                            favoriteAccount=previous.get("favoriteAccount", "本人"),
-                            favoriteImportAccount=previous.get("favoriteImportAccount"),
-                            favoriteSyncLast=previous.get("favoriteSyncLast"),
-                            favoriteSyncLimit=previous.get("favoriteSyncLimit", 5),
-                            favoritePlatforms=previous.get("favoritePlatforms", []),
-                            prototypePreferences=previous.get("prototypePreferences", {}),
-                            collectionBackground=previous.get("collectionBackground", True),
-                            refinementAuto=previous.get("refinementAuto", {}))
+            with closing(sqlite3.connect(data / "catalog.sqlite")) as db:
+                if db.execute("SELECT value FROM meta WHERE key='library_id'").fetchone()[0] != library:
+                    raise ValueError("Preserved library identity mismatch")
+            settings = {**source, **settings}
+            settings.update(libraryId=library, sources=source.get("sources", []))
             if not args.scenario_provider:
-                settings["organizationProvider"] = previous.get("organizationProvider", "none")
+                settings["organizationProvider"] = source.get("organizationProvider", "none")
             (stage / "data.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
             receipt["data_preservation"] = {"method": "sqlite_backup", "previous_data_root": str(old_data),
                                             "library_id": library, "old_data_retained": True}
@@ -182,19 +338,14 @@ def main():
                 raise RuntimeError("Installed digest mismatch")
         evaluate("(async()=>{await app.plugins.loadManifests();return JSON.stringify({scanned:true})})()")
         obsidian("plugin:enable", "id=" + PLUGIN)
-        check = evaluate("JSON.stringify({loaded:!!app.plugins.plugins['menslink-dev'],"
-                         "source:app.plugins.plugins['menslink-dev']?.config?.sourceSha,"
-                         "enabled:[...app.plugins.enabledPlugins]})")
-        if not check["loaded"] or check["source"] != manifest["source_sha"]:
-            raise RuntimeError("Installed runtime identity mismatch")
-        if set(check["enabled"]) - {PLUGIN} != set(identity["enabled"]) - {PLUGIN}:
-            raise RuntimeError("Unexpected change in other enabled plugins")
+        check = check_channel(settings)
         if legacy_review is not None:
             # Obsidian 1.14.5 CLI 对长的带引号正文参数解析不可靠；仅传已保存的本机备份路径。
             legacy_path = json.dumps(str(work / "legacy-review.json"))
             value = evaluate("(async()=>{const review=JSON.parse(require('node:fs').readFileSync(" + legacy_path + ",'utf8'));const id=await app.plugins.plugins['menslink-dev'].Refinement.importLegacy(review);return JSON.stringify({id});})()")
             receipt["legacy_review_preserved"] = {"backup": "legacy-review.json", "task_id": value["id"]}
         obsidian("command", "id=menslink-dev:open-workbench")
+        previous_install(target,vault)
         receipt.update(result="installed_and_opened", library_id=library, runtime=check)
         save()
         (ROOT / "local/dev-installs/latest.json").write_text(json.dumps({"receipt": str(work / "receipt.json"),
@@ -202,6 +353,10 @@ def main():
     except Exception:
         receipt["result"] = "install_failed"
         save()
+        if not (installed or moved or disabled):
+            receipt["result"]="blocked_before_switch"
+            save()
+            raise
         # 只回退本渠道；不覆盖共享启用清单或其他插件。
         try:
             if installed:
@@ -215,12 +370,18 @@ def main():
                 if legacy_review is not None:
                     legacy_path = json.dumps(str(work / "legacy-review.json"))
                     evaluate("(()=>{const p=app.plugins.plugins['menslink-dev'];p.organizationReview=JSON.parse(require('node:fs').readFileSync(" + legacy_path + ",'utf8'));p.notifyCollection();return JSON.stringify({restored:true});})()")
+            if target.exists()!=had_plugin or had_plugin and previous_install(target, vault)["dataRoot"] != previous["dataRoot"]:
+                raise RuntimeError("Rollback files mismatch")
+            receipt["restored_runtime"]=check_channel(previous if was_enabled else None)
             receipt["result"] = "rolled_back_after_failure"
             save()
         except Exception as rollback_error:
             receipt.update(result="rollback_failed", rollback_error=str(rollback_error))
             save()
         raise
+    finally:
+        if stage.exists() and plain(stage).resolve().parent == plugins:
+            shutil.move(str(stage), str(work / "unused-stage"))
     print(json.dumps({"result": receipt["result"], "receipt": str(work / "receipt.json"),
                       "vault": str(vault), "plugin": str(target), "source_sha": manifest["source_sha"]}, ensure_ascii=False))
 

@@ -1,5 +1,7 @@
 # 定向验证与证据
 
+交付门：`python -X utf8 scripts/verify_candidate.py --label <已冻结标签>`。从相同提交另行归档，核插件文件和清单，运行结构、开发切换和整个 Node 套件。Windows `foundation` 复用锁定还原的缓存并执行非交互套件；仅真实选择窗口在本机执行，CI 无法验用户桌面。CI 无需 KR、真实账号、Vault 或配对密钥。敏感回执不得进入 CI 制品。`repository` 与 `foundation` 名称绑定主线保护，改名须先让新门槛成功并单独核准切换。
+
 平台收藏：新增 `favorites.test.js`（真实CLI/SQLite）、`favorites-projection.test.js`（Vault写卡恢复/人改/撤销/取消）、`favorites-ui.test.js`（预览确认与账号列表切换）。核心读取/查询改动另跑Core、SDK只读回归和已有收集/提炼/工作台检查。冻结候选后Node用同一CLI；真实Obsidian只导入两张合成卡，检查同ID补文、批注保留、搜索旧引用与重载。未登录账号、未验证在线同步，不扫描历史私人收藏。
 
 原件重新关联：collection-queue.test.js增加实际CLI/SQLite的移动→预览→确认→更新链、两次移动、历史引用、hash/位置/活动任务冲突、过期/伪造预览、撤销、人改和快照审计恢复。workflow.test.js增加二次确认、输入保留、编辑失效及行内错误/取消。无MCP执行合同变化；候选冻结后运行受影响插件组与Core，再在实际Obsidian只移动项目合成原件、核对旧对象保留和重载，不用私人原件制造故障。

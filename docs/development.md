@@ -45,8 +45,14 @@ MensLink 采用单仓库、短分支开发：`main → codex/<topic> → PR → 
 
 ```powershell
 python scripts/package_preview.py --label dev-vault-1
-python scripts/install_dev.py --candidate local/obsidian-preview/candidates/dev-vault-1 --obsidian-cli '<Obsidian.com 路径>' --vault '<实际库名称>'
+python -X utf8 scripts/verify_candidate.py --label dev-vault-1
+# 仅在核准目标库、核对同一清单与验证回执后执行
+python -X utf8 scripts/install_dev.py --candidate local/obsidian-preview/candidates/dev-vault-1 --manifest-sha256 '<已验清单摘要>' --obsidian-cli '<Obsidian.com 绝对路径>' --vault '<实际库名称>' --vault-path '<核准的库绝对路径>'
 ```
+
+当前工程治理：只读核对默认分支、必需检查、保护与既有提交；新 PR、远端配置、安装与注册按当次授权范围执行，公开发布另批。保留本机未跟踪资料，候选从 `git archive` 导出，逐项校验清单、插件、CLI、桥和来源。候选验证失败留原记录，修复后重新冻结并按影响复验，禁用原标签覆盖。回执位于 `local/obsidian-preview/builds/<label>/verify-*/receipt.json`。跨版本演练加 `--previous <旧候选目录>`，只用其冻结程序与合成数据。运行时必须可用；不要清理已安装版本引用的工程运行时和数据根。
+
+升级先暂停所有任务、关闭读服务并解除配对；若有旧 CLI 的 `--allow-agent` 资料，先由用户裁决，不能静默撤销后重试。主动回退或保数据卸载把安装参数中的 `--candidate <目录>` 分别改成 `--rollback` 或 `--uninstall-keep-data`，摘要改为**当前安装**清单。回退只取同渠道已备份的上一版和其数据库新副本，封存有风险的旧授权与修订，保留原根供人工对账。不能直接启动旧库恢复权限。失败保留现场，以新回执核对安装、启用清单、源码、库和绑定；若恢复也失败，停止再部署，不强杀宿主或覆盖共享清单。`latest.json` 仅作最近一次成功部署的线索，当前身份以实际运行回读为准。
 
 安装工具通过已安装 Obsidian CLI 读取真实 Vault/configDir，核验并复制冻结候选，准备独立空资料库，仅替换 `menslink-dev` 并启用、打开工作台；回执与备份在 `local/dev-installs/`。它不重启宿主、不改全局 Codex 配置。当前依赖本机项目 .NET runtime，尚不是面向普通用户的自包含安装器。升级通过 SQLite backup 一致保留开发清单和任务；若旧版有未保存提炼草稿，先备份并导入独立待审阅任务，失败回退时恢复旧草稿。CLI 仅传备份路径，由宿主读取正文，避免长正文参数解析失败。安装失败与后续恢复分别保留回执，不将失败记录改成成功。用户操作见 [开发版怎么用](user/development-version.md)。
 

@@ -48,7 +48,7 @@ public sealed class MemoryStore(string root)
             {
                 if(!evidence.TryGetProperty("source_id",out var sid)||!evidence.TryGetProperty("revision_id",out var rid))throw new ContractException("memory_legacy_unverified");
                 using var cmd=c.CreateCommand();cmd.Transaction=tx;cmd.CommandText="SELECT s.id FROM sources s JOIN revisions r ON r.id=s.revision_id WHERE s.id=$source AND r.id=$revision AND r.raw_hash=$sha AND s.withdrawn=0";cmd.Parameters.AddWithValue("$source",sid.GetString());cmd.Parameters.AddWithValue("$revision",rid.GetString());cmd.Parameters.AddWithValue("$sha",evidence.GetProperty("sha256").GetString());
-                if(cmd.ExecuteScalar()==null)throw new ContractException("memory_source_changed");
+                if(cmd.ExecuteScalar()==null || !Catalog.AvailableEvidence(c,tx,sid.GetString()!,rid.GetString()!))throw new ContractException("memory_source_changed");
                 MemoryEvidence.VerifyQuote(vaultRoot,evidence);
             }
             MemoryEvidence.ReadVerified(vaultRoot,payload.GetProperty("report_path").GetString()!,payload.GetProperty("report_sha256").GetString()!);

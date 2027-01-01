@@ -1,7 +1,7 @@
 "use strict";
 const {test}=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),{spawnSync}=require("node:child_process");
-const repo=path.resolve(__dirname,"../.."),runtime=path.join(repo,"local/toolchains/dotnet");
+const repo=path.resolve(__dirname,"../.."),runtime=process.env.DOTNET_ROOT||path.join(repo,"local/toolchains/dotnet");
 const cli=process.env.MENSLINK_SELECTION_CLI||path.join(repo,"apps/MensLink.Cli/bin/Debug/net10.0/menslink.dll");
 test("收集仓库：跨进程保留、幂等、权限分离、事务回滚和移出保护",{skip:process.platform!=="win32"},()=>{
   const root=fs.mkdtempSync(path.join(repo,"local/collection-check-")),data=path.join(root,"data");

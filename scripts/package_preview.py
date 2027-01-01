@@ -21,6 +21,7 @@ def digest(file):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--label", required=True, help="本次唯一候选名称")
+    parser.add_argument("--ci",action="store_true",help="Use the locked SDK prepared by the Windows runner")
     options = parser.parse_args()
     if not options.label or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in options.label):
         raise SystemExit("label must use lowercase letters, numbers and hyphens")
@@ -35,7 +36,7 @@ def main():
     candidate = PREVIEWS / "candidates" / options.label
     candidate.mkdir(parents=True, exist_ok=False)
     cli = candidate / "cli"
-    sdk = ROOT / "local/toolchains/dotnet/dotnet.exe"
+    sdk = (Path(os.environ["DOTNET_ROOT"]) if options.ci else ROOT / "local/toolchains/dotnet") / "dotnet.exe"
     env = os.environ.copy()
     env.update(DOTNET_ROOT=str(sdk.parent), DOTNET_CLI_HOME=str(ROOT / "local/dotnet-home"),
                NUGET_PACKAGES=str(ROOT / "local/nuget"), DOTNET_CLI_TELEMETRY_OPTOUT="1",

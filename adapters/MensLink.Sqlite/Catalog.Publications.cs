@@ -19,7 +19,8 @@ public sealed partial class Catalog
     {
         if (request.Operation is "search" or "fetch" or "status")
             return Wire.Parse<JsonElement>(Read(new(request.Operation, LibraryId, Query: request.Query,
-                SourceId: request.SourceId, RevisionId: request.RevisionId, ChunkId: request.ChunkId, MaxChars: 20000), agent: false));
+                SourceId: request.SourceId, RevisionId: request.RevisionId, ChunkId: request.ChunkId, MaxChars: request.Operation=="fetch"?24000:20000,
+                Mode:request.Operation=="search"?"lexical":null, StartChar:request.StartChar, EndChar:request.EndChar), agent: false));
         if (request.Operation == "relocate") return Relocate(request);
         if (request.Operation == "capture") return Capture(request);
         if (request.Operation == "validate") return new { current = IsCurrent(request.SourceId,request.RevisionId) };

@@ -60,7 +60,12 @@ try
         else if (command == "favorites") Console.WriteLine(Wire.Serialize(new Catalog(Required("--data-root")).Favorites(Wire.Parse<FavoriteRequest>(json))));
         else if (command == "backup") Console.WriteLine(Wire.Serialize(new CatalogBackup(Required("--data-root")).Execute(Wire.Parse<BackupRequest>(json))));
         else if (command == "refinement") Console.WriteLine(Wire.Serialize(new RefinementStore(Required("--data-root")).Execute(Wire.Parse<RefinementRequest>(json))));
-        else if (command == "catalog") Console.WriteLine(Wire.Serialize(new Catalog(Required("--data-root")).Manage(Wire.Parse<CatalogRequest>(json))));
+        else if (command == "catalog")
+        {
+            var result=new Catalog(Required("--data-root")).Manage(Wire.Parse<CatalogRequest>(json));
+            Console.WriteLine(Wire.Serialize(result));
+            if(result is System.Text.Json.JsonElement value && value.TryGetProperty("error",out _)) return 2;
+        }
         else if (command == "memory") Console.WriteLine(Wire.Serialize(new MemoryStore(Required("--data-root")).Execute(Wire.Parse<MemoryRequest>(json))));
         else if (command == "organization-proposal") Console.WriteLine(Wire.Serialize(ScenarioOrganizationProvider.Propose(Wire.Parse<OrganizationRequest>(json))));
         else if (command == "prepare-selection") Console.WriteLine(Wire.Serialize(SelectionPreparation.Prepare(Wire.Parse<SelectionRequest>(json))));

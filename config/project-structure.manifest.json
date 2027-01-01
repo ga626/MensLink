@@ -580,6 +580,22 @@
     {
       "path": "tests/obsidian/knowledge.test.js",
       "kind": "file"
+    },
+    {
+      "path": "docs/plans/knowledge-delivery.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0015-delivery-and-revocation.md",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/verify_candidate.py",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/check_dev_switch.py",
+      "kind": "file"
     }
   ],
   "inherited_documents": [
@@ -602,8 +618,8 @@
   "not_yet_implemented": [
     "完整Obsidian管理插件",
     "PDF/网页解析",
-    "持久任务",
+    "独立全队列调度",
     "平台正式授权与在线同步验收",
-    "安装器"
+    "稳定自包含安装器"
   ]
 }
