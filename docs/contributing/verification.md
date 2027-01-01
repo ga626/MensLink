@@ -1,5 +1,7 @@
 # 定向验证与证据
 
+安装前检查：`python -X utf8 scripts/check_install_gate.py -v` 使用合成 GitHub 响应和临时回执，覆盖 PR 身份、最新运行、缺失/跳过任务、验证日志变更、升级基线、样式例外及查询失败。真实部署需按[开发规范](../development.md)用同提交、已验清单与匹配的旧包；离线测试不能代替 PR CI 或用户验收。`check_dev_switch.py` 仅在进程内替换预检和 Obsidian 响应，避免尚未生成的回执自我依赖；真实命令行没有测试绕过参数。
+
 交付门：`python -X utf8 scripts/verify_candidate.py --label <已冻结标签>`。从相同提交另行归档，核插件文件和清单，运行结构、开发切换和整个 Node 套件。Windows `foundation` 复用锁定还原的缓存并执行非交互套件；仅真实选择窗口在本机执行，CI 无法验用户桌面。CI 无需 KR、真实账号、Vault 或配对密钥。敏感回执不得进入 CI 制品。`repository` 与 `foundation` 名称绑定主线保护，改名须先让新门槛成功并单独核准切换。
 
 平台收藏：新增 `favorites.test.js`（真实CLI/SQLite）、`favorites-projection.test.js`（Vault写卡恢复/人改/撤销/取消）、`favorites-ui.test.js`（预览确认与账号列表切换）。核心读取/查询改动另跑Core、SDK只读回归和已有收集/提炼/工作台检查。冻结候选后Node用同一CLI；真实Obsidian只导入两张合成卡，检查同ID补文、批注保留、搜索旧引用与重载。未登录账号、未验证在线同步，不扫描历史私人收藏。

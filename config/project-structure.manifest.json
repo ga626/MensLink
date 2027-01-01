@@ -594,6 +594,14 @@
       "kind": "file"
     },
     {
+      "path": "scripts/install_gate.py",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/check_install_gate.py",
+      "kind": "file"
+    },
+    {
       "path": "scripts/check_dev_switch.py",
       "kind": "file"
     }

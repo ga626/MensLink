@@ -83,7 +83,10 @@ def exercise(candidate, previous=None):
         assert not blocked, 'unsafe switch succeeded'
         return dev.read_json(Path(json.loads(output.getvalue())['receipt']))
 
-    with patch.object(dev, 'ROOT', root), patch.object(dev, 'RUNTIME', runtime), patch.object(subprocess, 'run', command):
+    # The verification receipt does not yet exist. Replace only its preflight and the host in this sandbox.
+    synthetic = dict(synthetic=True, previous=dev.digest(previous/'candidate.json') if previous else None)
+    with (patch.object(dev, 'ROOT', root), patch.object(dev, 'RUNTIME', runtime),
+          patch.object(dev.install_gate, 'preflight', return_value=synthetic), patch.object(subprocess, 'run', command)):
         invoke('--candidate', candidate, pin='0'*64, blocked='differs')
         assert not target.exists()
         if previous:

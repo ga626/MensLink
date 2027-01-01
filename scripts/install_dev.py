@@ -13,6 +13,8 @@ import re
 import stat
 from contextlib import closing
 
+import install_gate
+
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = "menslink-dev"
 RUNTIME = ROOT / "local/toolchains/dotnet"
@@ -155,18 +157,30 @@ def main():
     parser.add_argument("--obsidian-cli", type=Path, required=True)
     parser.add_argument("--vault", required=True, help="已打开的目标库名称")
     parser.add_argument("--scenario-provider", action="store_true", help="启用仅匹配合成资料的场景响应适配器，不导入资料")
+    parser.add_argument("--verification", type=Path, help="本地完整验证的 receipt.json")
+    policy = parser.add_mutually_exclusive_group()
+    policy.add_argument("--pr", type=int, help="获批且当前提交 CI 已通过的 PR 编号")
+    policy.add_argument("--ui-experiment", help="单独获批的小型纯 CSS 试验说明")
     args = parser.parse_args()
-    vault_expected = plain(args.vault_path).resolve(strict=True)
+    gate = None
     candidate = plain(args.candidate).resolve(strict=True) if args.candidate else None
     if candidate:
-        validate_candidate(candidate)
+        reviewed = validate_candidate(candidate)
         if digest(candidate / "candidate.json") != args.manifest_sha256:
             raise ValueError("Candidate differs from the reviewed manifest")
+        try:
+            gate = install_gate.preflight(ROOT, candidate, reviewed, args)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            parser.error(f"安装前检查未通过，未访问宿主：{error}")
+    elif any(value is not None for value in (args.pr, args.ui_experiment, args.verification)):
+        parser.error("Rollback and removal use the installed identity, not candidate options")
+    vault_expected = plain(args.vault_path).resolve(strict=True)
     if not args.obsidian_cli.is_absolute() or not args.obsidian_cli.is_file():
         raise ValueError("Obsidian CLI missing")
     work = ROOT / "local/dev-installs" / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6])
     work.mkdir(parents=True)
     receipt = {"schema": "menslink-dev-install/v1", "result": "preparing", "expected_digest": args.manifest_sha256, "commands": [],
+               "install_gate": gate,
                "limits": ["no automatic content import", "project runtime required", "no stable release or native Codex integration"]}
 
     def save():
@@ -214,6 +228,13 @@ def main():
     previous = previous_install(target, vault) if had_plugin else None
     if was_enabled and not previous:
         raise RuntimeError("Missing enabled installation")
+    if gate:
+        try:
+            install_gate.check_previous(ROOT, gate, previous, reviewed['source_sha'], args.manifest_sha256)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            receipt.update(result='blocked_before_switch', reason=str(error))
+            save()
+            raise
     restore = None
     if not candidate:
         if not previous or previous["candidateManifestSha256"] != args.manifest_sha256:

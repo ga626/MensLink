@@ -10,7 +10,7 @@ C# 使用 SDK 默认分析和可空检查，警告作为错误。接口字段 `s
 
 已有源码和依赖时执行 `scripts/dev.ps1 build`；核心/持久化改动执行 `scripts/dev.ps1 test`；IPC/MCP 改动执行 `scripts/dev.ps1 mcp-test`；完整文字流程用 `scripts/dev.ps1 demo`。文档和结构检查用 `python scripts/check_project.py`，Python 仅是开发检查工具。没有关联改动时不重复跑全部检查。
 
-本地 Git 以 `main` 为基线，任务使用 `codex/<topic>` 短分支；延续已有任务时保留原分支与成果。提交信息建议 `type(scope): 摘要`。首次上架已授权建仓、治理与产品 PR、CI 修复、合并和 main 验证；后续提交及发布按会话授权；[发布准备](docs/release/README.md) 说明前置条件。首次上架先建立远端基线和治理，再接产品 PR，不自动首推当前全部资料。
+本地 Git 以 `main` 为基线，任务使用 `codex/<topic>` 短分支；延续已有任务时保留原分支与成果。提交信息建议 `type(scope): 摘要`。历史授权不延续。每个 PR 明确范围后才推送、建 PR；产品改动按[开发规范](docs/development.md)先本地验证、再过当前 PR 的两项 CI、按授权安装并验收、合并后复验 main。公开分发另见[发布准备](docs/release/README.md)。
 
 每个 PR 聚焦同一问题，说明行为变化、受影响合同、实际检查及未验项。API、IPC、schema、引用格式和支持环境变化须评估旧客户端/旧库，补迁移及回退；不可兼容变化应明确拒绝旧格式，禁止静默重建或覆盖用户数据。新增生成步骤必须明确唯一源码和生成命令。
 
