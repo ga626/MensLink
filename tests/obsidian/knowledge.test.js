@@ -257,3 +257,29 @@ test('旧导入与原地登记复用来源；目录整体改名需复核每份�
  const current=run('list').items.find(x=>x.source_id===a.source_id);assert.equal(current.note,'原批注');assert.equal(current.grant,null);
  assert.equal(read('search',{query:'松针'}).hits[0].revision_id,a.revision_id);assert.equal(read('search',{query:'灰鲸'}).hits.length,0);
 });
+
+test('已连接的只读桥：改名不继承权限，删除与恢复快照不能复活旧引用',async t=>{
+ const {run,index,write,lib,data,dir,call,read}=setup(t);
+ const original=write('网页 - 原始资料.md',pine),dest=path.join(dir,'改名.md');
+ const nav=write('资料导航.md',navigation([segment(path.basename(original),'',pine,'S1')]));
+ const items=index(),a=items.find(x=>x.path===original),n=items.find(x=>x.path===nav);
+ const pair=run('pair');processFor(t,[cli,'serve','--data-root',data]);const tool=await client(t,pair.pair_file);
+ const id={library_id:lib},q={...id,query:'松针',mode:'lexical'};
+ run('grant',bind(a));run('grant',bind(n));const h=(await tool('search',q)).hits[0];
+ assert.equal(h.source_ranges[0].source_id,'S1');const f={...id,...bind(h),chunk_id:h.chunk_id,start_char:0};
+ const {backup}=call('backup',{operation:'create'});
+ fs.renameSync(original,dest);assert.ok((await tool('fetch',f)).error);
+ const moved=index(dest,bind(a)).find(x=>x.path===dest);assert.deepEqual(bind(moved),bind(a));assert.equal(moved.grant,null);
+ assert.deepEqual(read('search',q).hits[0].source_ranges,[]);assert.ok((await tool('fetch',f)).error);
+ run('grant',bind(moved));assert.equal((await tool('fetch',f)).hit.excerpt,pine);
+ fs.unlinkSync(dest);run('refresh');assert.ok((await tool('fetch',f)).error);assert.equal(read('search',q).hits.length,0);
+ run('deny',bind(n));run('unpair');assert.equal(fs.existsSync(pair.pair_file),false);
+ assert.equal((await tool('status',id)).error,'pair_required');
+ run('rollback',{id:backup.id,expected:String(run('list').sequence)});
+ const after=run('list');assert.equal(after.pair_file,null);assert.ok(after.items.every(x=>!x.grant));
+ assert.equal(fs.existsSync(original)||fs.existsSync(dest),false);assert.equal(read('search',q).hits.length,0);
+ const next=run('pair');assert.notEqual(next.pair_file,pair.pair_file);
+ assert.equal((await tool('status',id)).error,'pair_required');const fresh=await client(t,next.pair_file);
+ assert.equal((await fresh('status',id)).source_count,0);assert.ok((await fresh('fetch',f)).error);
+ run('unpair');assert.equal(fs.existsSync(next.pair_file),false);
+});

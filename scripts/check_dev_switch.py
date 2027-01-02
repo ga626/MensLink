@@ -13,6 +13,7 @@ import time
 from unittest.mock import patch
 
 import install_dev as dev
+import start_preview
 
 
 def exercise(candidate, previous=None):
@@ -82,6 +83,25 @@ def exercise(candidate, previous=None):
                 return
         assert not blocked, 'unsafe switch succeeded'
         return dev.read_json(Path(json.loads(output.getvalue())['receipt']))
+
+    if not previous:
+        previews = root / 'preview'
+        package = previews / 'candidates/test'
+        shutil.copytree(candidate, package)
+        with (patch.object(start_preview, 'PREVIEWS', previews), patch.object(start_preview, 'RUNTIME', runtime),
+              patch.object(sys, 'argv', ['start_preview.py', '--candidate', str(package)]),
+              contextlib.redirect_stdout(io.StringIO()) as output):
+            start_preview.main()
+        session = Path(json.loads(output.getvalue())['session'])
+        info = dev.read_json(session / 'session.json')
+        assert info['result'] == 'prepared' and 'host_pid' not in info
+        assert info['candidate_manifest_sha256'] == dev.digest(candidate / 'candidate.json')
+        config = dev.read_json(session / 'vault/.obsidian/plugins/menslink-dev/data.json')
+        assert config['sources'] == info['sources'] and all(not row['agent_allowed'] for row in info['sources'])
+        expected = {p.stem for p in (dev.ROOT / 'tests/fixtures/workbench').iterdir() if p.is_file()}
+        assert len(info['sources']) == len(expected) and {row['title'] for row in info['sources']} == expected
+        assert cli(config, 'search', '--query', '引用')['hits']
+        print('PASS isolated preview, local-only workbench samples:', len(expected))
 
     # The verification receipt does not yet exist. Replace only its preflight and the host in this sandbox.
     synthetic = dict(synthetic=True, previous=dev.digest(previous/'candidate.json') if previous else None)

@@ -2,7 +2,6 @@
 from pathlib import Path
 import argparse
 import datetime
-import hashlib
 import json
 import os
 import shutil
@@ -10,8 +9,11 @@ import subprocess
 import time
 import uuid
 
+from install_dev import digest, plain, validate_candidate
+
 ROOT = Path(__file__).resolve().parents[1]
 PREVIEWS = ROOT / "local/obsidian-preview"
+RUNTIME = ROOT / "local/toolchains/dotnet"
 
 
 def main():
@@ -21,17 +23,16 @@ def main():
     parser.add_argument("--debug-port", type=int, help="仅测试实例使用的本机 CDP 端口")
     parser.add_argument("--hidden", action="store_true", help="后台自动验证 helper；交互预览省略")
     options = parser.parse_args()
-    candidate = options.candidate.resolve()
+    candidate = plain(options.candidate).resolve()
     if not candidate.is_relative_to((PREVIEWS / "candidates").resolve()):
         raise SystemExit("candidate must be inside this project's preview candidates")
     manifest_file = candidate / "candidate.json"
-    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-    if manifest["kind"] != "synthetic_development_preview":
-        raise SystemExit("unexpected candidate kind")
-    for name, sha in manifest["files"].items():
-        file = (candidate / name).resolve()
-        if not file.is_relative_to(candidate) or hashlib.sha256(file.read_bytes()).hexdigest() != sha:
-            raise SystemExit("candidate digest mismatch: " + name)
+    pin = digest(plain(manifest_file))
+    manifest = validate_candidate(candidate, historical=True)
+    samples = sorted(name for name in manifest["files"]
+                     if Path(name).parent == Path("fixtures") and Path(name).suffix.lower() in {".md", ".txt"})
+    if not samples:
+        raise SystemExit("no top-level workbench samples in candidate")
     work = PREVIEWS / "sessions" / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6])
     work.mkdir(parents=True)
     vault = work / "vault"
@@ -39,17 +40,19 @@ def main():
     plugin = config / "plugins/menslink-dev"
     shutil.copytree(candidate, work / "candidate")
     candidate = work / "candidate"
+    if digest(candidate / "candidate.json") != pin or validate_candidate(candidate, historical=True) != manifest:
+        raise SystemExit("candidate changed during preview preparation")
     shutil.copytree(candidate / "plugin", plugin)
     profile = work / "profile"
     profile.mkdir()
     data = work / "data"
     exe = candidate / "cli/menslink.exe"
-    runtime = ROOT / "local/toolchains/dotnet"
+    runtime = RUNTIME
     env = os.environ.copy()
     env.update(DOTNET_ROOT=str(runtime), DOTNET_ROOT_X64=str(runtime))
     receipt = {"schema": "menslink-preview-session/v1", "kind": manifest["kind"],
                "source_sha": manifest["source_sha"], "candidate_root": str(candidate),
-               "candidate_manifest_sha256": hashlib.sha256(manifest_file.read_bytes()).hexdigest(),
+               "candidate_manifest_sha256": pin,
                "session_root": str(work), "vault_root": str(vault), "profile_root": str(profile),
                "data_root": str(data), "result": "preparing", "commands": []}
 
@@ -62,15 +65,18 @@ def main():
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         receipt["commands"].append({"argv": argv, "exit_code": result.returncode,
                                     "stdout": result.stdout, "stderr": result.stderr})
-        save()
         if result.returncode:
+            receipt.update(result="failed", failed_command=command)
+            save()
             raise SystemExit("preview preparation failed; see session.json")
+        save()
         return json.loads(result.stdout)
 
     save()
     library = cli("init")["library_id"]
     sources = []
-    for index, file in enumerate(sorted((candidate / "fixtures").iterdir())):
+    for index, name in enumerate(samples):
+        file = candidate / name
         preview = cli("preview", "--root", candidate / "fixtures", "--file", file)
         preview_file = work / f"import-preview-{index}.json"
         preview_file.write_text(json.dumps(preview, ensure_ascii=False), encoding="utf-8")
@@ -86,7 +92,7 @@ def main():
     (config / "core-plugins.json").write_text("[]", encoding="utf-8")
     (config / "app.json").write_text(json.dumps({"checkForUpdates": False}), encoding="utf-8")
     (config / "appearance.json").write_text(json.dumps({"theme": "obsidian"}), encoding="utf-8")
-    (vault / "开始.md").write_text("# MensLink 开发版\n\n本 Vault 仅含合成资料。\n\n请仅在此测试 Vault 启用 MensLink 插件，再从命令面板打开“MensLink 开发版：打开资料工作台”。\n\n可以检索“引用”“版本”“本地”，选择命中核对正文并复制固定引用。\n\n此预览只读；导入管理、持久任务与正式安装尚未接入。\n", encoding="utf-8")
+    (vault / "开始.md").write_text("# MensLink 开发版\n\n本 Vault 仅含合成资料。\n\n请仅在此测试 Vault 启用 MensLink 插件，再从命令面板打开“MensLink 开发版：打开资料工作台”。\n\n可以检索“引用”“版本”“本地”，选择命中核对正文并复制固定引用。\n\n示例仅供本机检索。请勿导入个人资料或连接日用助手。\n", encoding="utf-8")
     (profile / "obsidian.json").write_text(json.dumps({"vaults": {uuid.uuid4().hex[:16]: {
         "path": str(vault), "ts": int(time.time() * 1000), "open": True}}, "updateDisabled": True}), encoding="utf-8")
     receipt.update(result="prepared", library_id=library, sources=sources)
