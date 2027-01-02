@@ -16,13 +16,16 @@ public sealed record TextSnapshot(string Text, string RawHash, string TextHash);
 public sealed record TextChunk(string Text, int StartChar, int EndChar, int LineStart, int LineEnd);
 public sealed record ReadRequest(string Operation, string LibraryId, string? Query = null,
     string? SourceId = null, string? RevisionId = null, string? ChunkId = null,
-    int Limit = 8, int MaxChars = 6000, string? Cursor = null, int? StartChar = null,
+    int Limit = Wire.DefaultLimit, int MaxChars = Wire.DefaultSearchChars, string? Cursor = null, int? StartChar = null,
     string? Mode = null, string? Project = null, string? Topic = null, string? Since = null,
     string? Until = null, string? Pair = null, int? OutlinePage = null, int? EndChar = null);
 
 public static class Wire
 {
     public const int MaxQueryCodePoints = 500;
+    public const int DefaultLimit = 8, MaxLimit = 20;
+    public const int DefaultSearchChars = 6000, DefaultFetchChars = 8000;
+    public const int MinChars = 1024, MaxChars = 24000, MaxBasicSearchChars = 20000;
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -46,7 +49,7 @@ public static class Wire
 
     public static string Budget(Dictionary<string, object?> response, int maxChars)
     {
-        if (maxChars is < 1024 or > 24000) throw new ContractException("invalid_argument");
+        if (maxChars is < MinChars or > MaxChars) throw new ContractException("invalid_argument");
         string encoded = Serialize(response);
         if (Length(encoded) > maxChars || Encoding.UTF8.GetByteCount(encoded) > maxChars * 4)
             throw new ContractException("budget_too_small");

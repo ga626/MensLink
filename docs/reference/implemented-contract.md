@@ -53,15 +53,17 @@ verify 重新使用 Core 路径、大小、mtime、编码及 SHA-256 检查；�
 
 `menslink-mcp` 使用官方 SDK stdio；stdout 仅协议，日志到 stderr。只桥接已启动读服务，不自动启动服务、索引、模型或扫描。管道命名由合法库 UUID 构成，限制同用户并设置 5 秒超时及帧大小上限；不监听网络端口。
 
-| 工具 | 当前参数 |
-|---|---|
-| `status` | `library_id` |
-| `search` | `library_id, query, limit=8, max_chars=6000` |
-| `fetch` | `library_id, source_id, revision_id, chunk_id, max_chars=8000` |
+`tools/list` 在各参数的 `inputSchema` 中给出必填项、默认值、说明及数值界限。只读声明见 [ADR 0014](../adr/0014-local-knowledge.md)。只传必填项即可开始查询；可选参数不需要时直接省略。范围含两端。
 
-与完整产品合同的差异：未实现 `scope_ids/mode/required_layers/include_history/cursor` 及 locator 联合输入；没有能力协商、配对 UI 或完整错误分类。只支持本阶段工具 schema，不能把未声明字段传给下层当作有效过滤。未知内部 IPC 字段拒绝；外层通过官方 SDK 请求上下文检查参数名，未知参数返回 `invalid_argument`。
+| 工具 | 首次调用 | 其余参数 |
+|---|---|---|
+| `status` | 已配对用 `{}`；未配对旧入口传 `library_id` | 返回可读范围内的状态，不枚举其他库。 |
+| `search` | `library_id, query`；非空白查询 1–500 个 Unicode 码点 | `limit` 为 1–20 条，默认 8。`max_chars` 为 1024–24000，默认 6000；旧版基础搜索上限 20000。 |
+| `fetch` | `library_id` 及同一命中的 `source_id, revision_id, chunk_id` | `max_chars` 为 1024–24000，默认 8000。默认读取命中片段；从头读传 `start_char=0`。 |
 
-搜索 limit 为 1–20，query 为 1–500 code points；search 预算 1024–20000，fetch 预算 1024–24000。紧凑 JSON 使用支持 Unicode 的安全 encoder，按实际序列化字符数核算，UTF-8 字节不超过预算四倍；放不下完整命中返回 `budget_too_small`。第一阶段减少命中数而不删除出处；尚无分页续取，`truncated=true` 表示需收窄查询或增大预算。
+工作区 `search` 可选 `mode=lexical/semantic/hybrid`，默认 hybrid；`source_id, project, topic, since, until` 省略则不加该过滤，采集时间含两端。未配对的旧版基础搜索只做字面查询。`fetch` 可选非负 `outline_page`（0 为目录首页）；固定范围需 `0 ≤ start_char < end_char ≤ 正文长度`，左闭右开。工作区续页以 `next_cursor` 作为 `cursor`，其余参数不变。修改预算或检索条件须从首页重查。
+
+`max_chars` 是整个紧凑 JSON 的 Unicode 码点预算，包含定位和出处，UTF-8 字节数最多为预算四倍。合法预算仍不足以容纳回复时返回 `budget_too_small`。参数越界仍为 `invalid_argument`，不自动截到边界。MCP 对这两种错误增加可忽略的 `hint`，例如 `limit=30, max_chars=300` 时同时说明两者合法范围和可省略的默认值。不回显查询、标识、路径或凭据。未知字段拒绝；权限、撤销、配对错误不附资料信息。IPC、数据库及成功响应不变。
 
 命中绑定 `source_id/content_version_id/revision_id/artifact_id/chunk_id`，含 `source_uri/captured_at/artifact_sha256/locator/text_kind/coverage/citation`。locator 的字符区间零起、半开、按 Unicode code point；行号一起；指向规范化不可变 artifact，不是原件字节。结果为候选证据，分数、摘要可信度和整体覆盖不能由是否命中推导。
 

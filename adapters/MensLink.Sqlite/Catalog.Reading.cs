@@ -34,7 +34,7 @@ public sealed partial class Catalog
     {
         var w=workspace??new();
         if(agent && (workspace!=null || q.Pair!=null) && (q.Pair==null || InPlace.Digest(q.Pair)!=w.PairHash || PairPath(w)==null)) throw new ContractException("pair_required");
-        if(q.Operation is not ("status" or "fetch" or "search") || q.Limit is <1 or >20 || q.Mode is not (null or "hybrid" or "lexical" or "semantic") || q.OutlinePage<0) throw new ContractException("invalid_argument");
+        if(q.Operation is not ("status" or "fetch" or "search") || q.Limit is <1 or >Wire.MaxLimit || q.Mode is not (null or "hybrid" or "lexical" or "semantic") || q.OutlinePage<0) throw new ContractException("invalid_argument");
         if(q.EndChar!=null && q.Operation!="fetch") throw new ContractException("invalid_argument");
         if(q.Operation!="status" && !w.SearchEnabled) throw new ContractException("search_disabled");
         if(q.Operation=="fetch" && (!Guid.TryParse(q.SourceId,out _)||!Guid.TryParse(q.RevisionId,out _)||!Guid.TryParse(q.ChunkId,out _))) throw new ContractException("invalid_argument");

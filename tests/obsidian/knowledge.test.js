@@ -66,7 +66,7 @@ test('导航先到、多来源合卷、跨卷同源、表情换行、冲突和�
 function processFor(t,args){
  const p=spawn(sdk,args,{windowsHide:true,env,stdio:'pipe'});p.stderr.resume();t.after(()=>{if(p.exitCode==null&&!p.killed)p.kill();});return p;
 }
-async function client(t,pair){
+async function client(t,pair,inspect){
  const p=processFor(t,[mcp,...(pair?['--pair-file',pair]:[])]);
  const lines=require('node:readline').createInterface({input:p.stdout});let seq=0;
  const send=value=>p.stdin.write(JSON.stringify({jsonrpc:'2.0',...value})+'\n');
@@ -78,6 +78,7 @@ async function client(t,pair){
  await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'local-test',version:'1'}});send({method:'notifications/initialized'});
  const {tools}=await rpc('tools/list',{});
  assert.deepEqual(tools.map(x=>x.name).sort(),['fetch','search','status']);
+ if(inspect)inspect(Object.fromEntries(tools.map(x=>[x.name,x.inputSchema])));
  for(const {name,annotations} of tools){
   assert.equal(annotations?.readOnlyHint,true,`${name}: readOnlyHint`);
   assert.equal(annotations.destructiveHint,false,`${name}: destructiveHint`);
@@ -86,6 +87,42 @@ async function client(t,pair){
  }
  return async (name,args)=>JSON.parse((await rpc('tools/call',{name,arguments:args})).content[0].text);
 }
+test('MCP 参数发现与纠错：默认、边界、无回显及撤权',async t=>{
+ const {run,index,write,lib,data}=setup(t);write('样本.md',pine+'\n'+'达'.repeat(1400));const [item]=index();
+ const pair=run('pair');t.after(()=>run('unpair'));processFor(t,[cli,'serve','--data-root',data]);
+ const tool=await client(t,pair.pair_file,({search,fetch,status})=>{
+  assert.deepEqual(status.required??[],[]);assert.deepEqual(search.required.sort(),['library_id','query']);
+  assert.deepEqual(fetch.required.sort(),['chunk_id','library_id','revision_id','source_id']);
+  for(const [schema,name,min,max,def] of [[search,'limit',1,20,8],[search,'max_chars',1024,24000,6000],[fetch,'max_chars',1024,24000,8000]]){
+   const prop=schema.properties[name];assert.deepEqual([prop.minimum,prop.maximum,prop.default],[min,max,def]);
+   assert.match(prop.description,/省略/);
+  }
+  assert.equal(search.properties.query.maxLength,500);assert.equal(fetch.properties.start_char.minimum,0);
+ });
+ const q={library_id:lib,query:'松针'},secret='不应回显的样本词';
+ async function invalid(name,args,...hints){
+  const result=await tool(name,args);assert.equal(result.error,'invalid_argument');assert.equal(result.result_status,'unavailable');
+  assert.equal(result.schema_version,'menslink-p1/v1');for(const hint of hints)assert.match(result.hint,hint);
+  for(const text of [lib,secret,item.path,item.source_id,pair.pair_file])assert.ok(!JSON.stringify(result).includes(text));
+ }
+ const limit=/limit.*1.*20.*默认 8.*省略/,budget=/max_chars.*1024.*24000.*默认 6000.*省略/;
+ await invalid('search',{...q,query:secret,limit:30,max_chars:300},limit,budget);
+ for(const value of [0,21,30])await invalid('search',{...q,limit:value},limit);
+ for(const value of [300,1023,24001])await invalid('search',{...q,max_chars:value},budget);
+ await invalid('search',{...q,query:'🌲'.repeat(501)},/query.*500/);
+ await invalid('search',{...q,[secret]:secret},/移除/);
+ const wrong=await tool('search',{...q,library_id:'00000000-0000-0000-0000-000000000000',limit:30});
+ assert.equal(wrong.error,'not_authorized');assert.equal(wrong.hint,undefined);
+ for(const [limit,max_chars] of [[1,1024],[20,24000]])assert.deepEqual((await tool('search',{...q,limit,max_chars})).hits,[]);
+ run('grant',bind(item));const hit=(await tool('search',q)).hits[0];const f={library_id:lib,...bind(hit),chunk_id:hit.chunk_id};
+ assert.ok((await tool('fetch',f)).hit.excerpt.startsWith(pine));
+ const small=await tool('fetch',{...f,start_char:0,end_char:1250,max_chars:1024});
+ assert.equal(small.error,'budget_too_small');assert.match(small.hint,/增大预算.*省略 end_char/);
+ await invalid('fetch',{...f,max_chars:300},/max_chars.*1024.*24000.*默认 8000.*省略/);
+ await invalid('fetch',{...f,end_char:3},/start_char/);
+ assert.ok((await tool('fetch',{...f,max_chars:24000})).hit.excerpt.startsWith(pine));
+ run('deny',bind(item));const revoked=await tool('fetch',f);assert.equal(revoked.error,'version_not_found_or_not_authorized');assert.equal(revoked.hint,undefined);
+});
 test('独立 MCP：空库、灰鲸拒绝、松针、分页、固定续读、撤权、断线与重连',async t=>{
  const {run,index,write,lib,data,read}=setup(t);const pair=run('pair');const id={library_id:lib};
  const serve=()=>processFor(t,[cli,'serve','--data-root',data]);let host=serve();

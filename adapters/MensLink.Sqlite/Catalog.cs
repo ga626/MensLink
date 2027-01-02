@@ -151,7 +151,7 @@ public sealed partial class Catalog
         {
             if (!Guid.TryParse(request.LibraryId, out _) || request.LibraryId != LibraryId)
                 throw new ContractException("not_authorized");
-            if (request.MaxChars is < 1024 or > 24000) throw new ContractException("invalid_argument");
+            if (request.MaxChars is < Wire.MinChars or > Wire.MaxChars) throw new ContractException("invalid_argument");
             using var c = Open(readOnly: true);
             using var tx = c.BeginTransaction();
             string epoch = Meta(c, "policy_epoch", tx);
@@ -179,7 +179,7 @@ public sealed partial class Catalog
                     response["stage"] = "development_foundation";
                     break;
                 case "search":
-                    if (string.IsNullOrWhiteSpace(request.Query) || Wire.Length(request.Query) > Wire.MaxQueryCodePoints || request.Limit is < 1 or > 20 || request.MaxChars > 20000)
+                    if (string.IsNullOrWhiteSpace(request.Query) || Wire.Length(request.Query) > Wire.MaxQueryCodePoints || request.Limit is < 1 or > Wire.MaxLimit || request.MaxChars > Wire.MaxBasicSearchChars)
                         throw new ContractException("invalid_argument");
                     bool shortQuery = Wire.Length(request.Query) < 3;
                     if (shortQuery && int.Parse(Scalar(c, tx, "SELECT count(*) FROM chunks ch JOIN revisions r ON ch.revision_id=r.id JOIN sources s ON r.source_id=s.id WHERE s.withdrawn=0 AND s.revision_id=r.id" + filter)!) > 10000)
