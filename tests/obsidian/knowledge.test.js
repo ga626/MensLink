@@ -196,15 +196,35 @@ test('确认中进程中断，重新启动后没有半份索引，可用原预�
  assert.equal(run('list').items.length,0);assert.equal(run('confirm',{path:dir,token}).items.length,32);
  assert.equal(read('search',{query:'重开恢复',mode:'lexical'}).source_count,32);assert.equal(fs.existsSync(path.join(data,'index.active')),false);
 });
-test('工作台控件连真实 CLI：预览、索引、收藏与授权分开、复核、配对检查',async t=>{
- const {write,run,call,dir,data}=setup(t);const source=write('案例.md',pine);
+function workbench(plugin){
  const ui=require('../../integrations/obsidian/knowledge');
  const doc={createElement:tag=>({tag,children:[],events:{},dataset:{},ownerDocument:doc,append(child){this.children.push(child);},setAttribute(k,v){this[k]=v;},addEventListener(k,fn){this.events[k]=fn;}})};
- const plugin={config:{dataRoot:data,runtimeRoot:runtime,candidateRoot:path.dirname(path.dirname(cli))},Host:{async knowledge(q){const r=call('knowledge',q);if(r.error)throw Error(r.error);return r;}},knowledgeState:{data:run('list'),page:'资料与批注',fields:{},feedback:''}};
  let root;const draw=()=>{root=doc.createElement('main');ui.render(root,plugin,draw);};draw();
  const nodes=n=>[n,...n.children.flatMap(nodes)];
  const click=async label=>{const button=nodes(root).find(x=>x.tag==='button'&&x.textContent===label);assert.ok(button,label);await button.events.click();};
  const fill=(key,value)=>{const n=nodes(root).find(x=>x.dataset.focus==='k-'+key);assert.ok(n,key);n.value=value;n.events.input();};
+ return {click,fill,has:label=>nodes(root).some(x=>x.tag==='button'&&x.textContent===label)};
+}
+test('读服务：配对文件失效后可停止，解除配对不丢失停止失败的子进程',async()=>{
+ const data={pair_file:'pair.json',items:[],sequence:1};let attempts=0;
+ const child={kill(){return ++attempts>1;}};
+ const state={data,page:'连接',fields:{},server:child,online:true,visible:1};
+ const plugin={config:{runtimeRoot:'runtime',candidateRoot:'candidate'},knowledgeState:state,
+  Host:{async knowledge(q){assert.ok(['list','unpair'].includes(q.action));return {...data,pair_file:null};}}};
+ const {click,has}=workbench(plugin);
+ await click('重新读取');assert.ok(has('停止读服务'));assert.ok(!has('创建配对文件'));
+ assert.equal(state.online,false);assert.equal(state.visible,null);
+ state.data=data;await click('连接');await click('解除配对');assert.equal(attempts,0);
+ await click('确认解除配对');assert.equal(attempts,1);assert.equal(state.data.pair_file,null);
+ assert.equal(state.server,child);assert.match(state.feedback,/停止/);assert.ok(has('停止读服务'));
+ await click('停止读服务');assert.equal(attempts,2);assert.equal(state.server,null);assert.ok(has('创建配对文件'));
+ state.data=data;await click('连接');await click('解除配对');await click('确认解除配对');
+ assert.equal(attempts,2);assert.ok(!has('停止读服务'));
+});
+test('工作台控件连真实 CLI：预览、索引、收藏与授权分开、复核、配对检查',async t=>{
+ const {write,run,call,dir,data}=setup(t);const source=write('案例.md',pine);
+ const plugin={config:{dataRoot:data,runtimeRoot:runtime,candidateRoot:path.dirname(path.dirname(cli))},Host:{async knowledge(q){const r=call('knowledge',q);if(r.error)throw Error(r.error);return r;}},knowledgeState:{data:run('list'),page:'资料与批注',fields:{},feedback:''}};
+ const {click,fill}=workbench(plugin);
  fill('path',dir);await click('预览范围');assert.ok(plugin.knowledgeState.plan);
  fill('path',source);await click('确认就地索引');assert.equal(run('list').items.length,0);
  await click('预览范围');await click('确认就地索引');await click('收藏');const b=run('list').items[0];assert.ok(b.starred&&!b.grant);

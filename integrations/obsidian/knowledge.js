@@ -8,8 +8,15 @@ const states={ready:'已索引',needs_check:'需要复核',changed:'正文有变
 const explain=x=>states[x]||x;
 function init(plugin){
  const s=plugin.knowledgeState={page:'查找',data:null,fields:{},feedback:'正在复核已授权文件…',busy:true};
- plugin.register(()=>{s.closed=true;s.server?.kill();});
+ plugin.register(()=>{s.closed=true;stopOwned(s);});
  void plugin.Host.knowledge({action:'refresh'}).then(data=>{s.data=data;s.feedback='';},e=>s.feedback=e.message).finally(()=>{s.busy=false;if(!s.closed)plugin.notifyCollection();});
+}
+function stopOwned(s){
+ s.online=false;s.visible=null;
+ const child=s.server;if(!child)return true;
+ try{if(!child.kill())return false;}catch{return false;}
+ if(s.server===child)s.server=null;
+ return true;
 }
 async function start(plugin,s){
  if(s.server)throw Error('此窗口已经启动了服务。');
@@ -18,9 +25,9 @@ async function start(plugin,s){
  const child=spawn(path.join(config.candidateRoot,'cli/menslink.exe'),['serve','--data-root',config.dataRoot],{windowsHide:true,env:{...process.env,DOTNET_ROOT:config.runtimeRoot,DOTNET_ROOT_X64:config.runtimeRoot},stdio:'ignore'});
  s.server=child;
  const exited=()=>{if(s.server===child){s.server=null;s.online=false;s.feedback='读服务已停止，请检查是否有其他实例。';if(!s.closed)plugin.notifyCollection();}};
- child.once('error',exited);child.once('exit',exited);
+ child.on('error',()=>{if(!child.pid)exited();});child.once('exit',exited);
  let result;
- try{result=await plugin.Host.knowledge({action:'probe'});}catch(error){child.kill();throw error;}
+ try{result=await plugin.Host.knowledge({action:'probe'});}catch(error){if(s.server===child)stopOwned(s);throw error;}
  if(s.server!==child)throw Error('未能启动独立实例。');s.online=true;return result;
 }
 function render(parent,plugin,draw){
@@ -37,17 +44,17 @@ function render(parent,plugin,draw){
  }
  function pick(p,label,key,values){const l=el(p,'label',null,'mlk-field');el(l,'span',label);const n=el(l,'select');n.dataset.focus='k-'+key;
   for(const [v,t] of values)el(n,'option',t).value=v;n.value=f[key]??values[0][0];n.addEventListener('change',()=>{f[key]=n.value;draw();});return n;}
- const refresh=async()=>{s.data=await action('list');s.result=s.detail=null;s.visible=null;
+ const refresh=async()=>{s.data=await action('list');if(!s.data.pair_file)s.online=false;s.result=s.detail=null;s.visible=null;
   if(plugin.collectionUI?.catalog){plugin.collectionUI.catalog.hits=[];plugin.collectionUI.catalog.hit=null;}
  };
  const mutate=(name,args={},message)=>busy(async()=>{
   const result=await action(name,{expected:String(d.sequence),...args});
-  if(name==='unpair'){s.server?.kill();s.server=null;s.online=false;}
   if(result.items){s.data=result;s.result=s.detail=s.plan=null;s.visible=null;
    if(plugin.collectionUI?.catalog)Object.assign(plugin.collectionUI.catalog,{hits:[],hit:null,searched:false});
   }else await refresh();
   if(['withdraw','forget','pause','resume','relate'].includes(name))await plugin.Refinement?.refreshMemories?.();
   s.confirm=null;
+  if(name==='unpair'&&!stopOwned(s))throw Error('已解除配对，读服务停止失败，请重试停止。');
   if(name==='rollback'||name==='organize')for(const key of ['p','t','c','n'])for(const item of d.items)if(name==='rollback'||args.source_id===item.source_id)delete f[key+item.source_id];
  },message);
  const confirm=(p,key,title,fn)=>{if(s.confirm===key){button(p,'确认'+title,fn,true);button(p,'取消',()=>{s.confirm=null;draw();});}else button(p,title,()=>{s.confirm=key;draw();});};
@@ -187,16 +194,20 @@ function render(parent,plugin,draw){
   const local=row('本机检索');note(local,'检索可独立使用。关闭后仍能整理资料，已登记的读取权限保留。');
   button(local,d.search_enabled?'关闭检索':'启用检索',()=>mutate('enable',{enabled:!d.search_enabled}));
   const n=row('Codex 只读连接');note(n,`当前库 ${d.library_id}`);note(n,'配对后，助手只能查询已授权的资料。请在“资料与批注”逐份授权。配对不会修改宿主配置。');
-  const a=bar(n);if(!d.pair_file)button(a,'创建配对文件',()=>mutate('pair'),true);
+  const a=bar(n);
+  if(s.server)button(a,'停止读服务',()=>{s.feedback=stopOwned(s)?'已请求停止。':'读服务停止失败，请重试。';draw();});
+  if(!d.pair_file){
+   if(s.server)note(n,'配对已失效，请先停止本窗口的读服务。');
+   else button(a,'创建配对文件',()=>mutate('pair'),true);
+  }
   else{
    const command=path.join(plugin.config.runtimeRoot,'dotnet.exe'),bridge=path.join(plugin.config.candidateRoot,'mcp','menslink-mcp.dll');
    const config=`[mcp_servers.menslink]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([bridge,'--pair-file',d.pair_file])}`;
    note(n,s.online?'上次检查：服务可用':'尚未确认服务在线');
    if(!s.server)button(a,'启动读服务',()=>busy(()=>start(plugin,s),'读服务已响应。'),true);
-   else button(a,'停止读服务',()=>{s.server.kill();s.server=null;s.online=false;s.feedback='已请求停止。';draw();});
    button(a,'检查服务',()=>busy(async()=>{s.online=false;const x=await action('probe');s.online=true;s.visible=x.source_count;},'读服务已响应。'));
    if(s.online&&s.visible!=null)note(n,`上次检查可见 ${s.visible} 份资料`);
-   confirm(a,'unpair','解除配对',()=>{s.online=false;return mutate('unpair');});
+   confirm(a,'unpair','解除配对',()=>mutate('unpair'));
    const configBox=el(n,'details');el(configBox,'summary','查看宿主配置与启动方式');note(configBox,'由宿主启动下列桥。插件关闭时，可用独立命令启动服务。请将配对文件保留在本机。');
    el(configBox,'pre',config,'mlk-text');button(configBox,'复制连接配置',()=>busy(()=>navigator.clipboard.writeText(config),'已复制配置。'));
    el(configBox,'pre',`& "${command}" "${path.join(plugin.config.candidateRoot,'cli','menslink.dll')}" serve --data-root "${plugin.config.dataRoot}"`,'mlk-text');
