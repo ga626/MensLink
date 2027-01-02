@@ -46,7 +46,7 @@ def validate_candidate(candidate, *, historical=False):
         raise ValueError("Unrecognized candidate schema or source")
     files = manifest["files"]
     if not historical:
-        expected = {"plugin/knowledge.js", "plugin/favorite-sync.js", "plugin/favorites.js", "plugin/favorites-legacy.js",
+        expected = {"plugin/knowledge.js", "plugin/daily.js", "plugin/favorite-sync.js", "plugin/favorites.js", "plugin/favorites-legacy.js",
                     "plugin/picker.js", "plugin/picker.ps1", "plugin/assistant.css", "browser/manifest.json", "cli/menslink.dll",
                     "mcp/menslink-mcp.dll", "mcp/menslink-mcp.runtimeconfig.json", "cli/menslink.runtimeconfig.json"}
         if not expected.issubset(files):
@@ -104,7 +104,8 @@ def offline(settings):
         meta = dict(db.execute("SELECT key,value FROM meta"))
         if meta["library_id"] != settings["libraryId"] or meta["schema"] != "p1-v1":
             raise ValueError("Previous library identity mismatch")
-        if json.loads(meta.get("workspace_v1", "{}" )).get("pair_hash") or db.execute("SELECT 1 FROM sources WHERE agent_allowed<>0 LIMIT 1").fetchone():
+        workspace = json.loads(meta.get("workspace_v1", "{}"))
+        if workspace.get("pair_hash") or workspace.get("readers") or db.execute("SELECT 1 FROM sources WHERE agent_allowed<>0 LIMIT 1").fetchone():
             raise RuntimeError("Revoke pairing and legacy Agent access before switching installations")
         for table in ("collection_reads", "collection_jobs", "refinement_tasks"):
             if db.execute("SELECT name FROM sqlite_master WHERE name=?", (table,)).fetchone() and db.execute(
@@ -122,7 +123,15 @@ def transfer(source, destination, rollback_from=None):
         w = db.execute("SELECT value FROM meta WHERE key='workspace_v1'").fetchone()
         if w:
             state = json.loads(w[0]); state.update(pair_file=None, pair_hash=None, sequence=state["sequence"]+1)
+            state.pop("readers", None)
+            state.pop("auto_start", None)
+            for shelf in state["shelves"]:
+                if rollback_from:
+                    shelf.pop("follow", None)
+                    shelf.pop("markdown_only", None)
+                    shelf.pop("directory_id", None)
             for item in state["items"].values():
+                item.pop("readers", None)
                 item["grant"] = None
             if rollback_from:
                 state["search_enabled"] = False

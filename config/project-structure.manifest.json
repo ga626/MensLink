@@ -550,6 +550,18 @@
       "kind": "file"
     },
     {
+      "path": "adapters/MensLink.Sqlite/Catalog.Readers.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/daily.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0015-daily-readers.md",
+      "kind": "file"
+    },
+    {
       "path": "adapters/MensLink.Sqlite/Catalog.Workspace.cs",
       "kind": "file"
     },

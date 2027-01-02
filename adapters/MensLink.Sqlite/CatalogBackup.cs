@@ -91,7 +91,9 @@ public sealed class CatalogBackup(string root)
             {
                 var state=System.Text.Json.Nodes.JsonNode.Parse(workspace)!.AsObject();
                 state["pair_hash"]=null;state["pair_file"]=null;state["search_enabled"]=false;
-                foreach(var b in state["items"]!.AsObject()) { b.Value!["grant"]=null;b.Value["state"]="withdrawn"; }
+                state["readers"]=new System.Text.Json.Nodes.JsonArray();state["auto_start"]=false;
+                foreach(var shelf in state["shelves"]!.AsArray()) shelf!["follow"]=false;
+                foreach(var b in state["items"]!.AsObject()) { b.Value!["readers"]=null;b.Value["grant"]=null;b.Value["state"]="withdrawn"; }
                 foreach(var x in state["insights"]!.AsObject()) x.Value!["state"]="revoked";
                 cmd.CommandText="UPDATE meta SET value=$state WHERE key='workspace_v1'; UPDATE sources SET withdrawn=1 WHERE uri LIKE 'indexed:%'; UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key IN ('generation','policy_epoch')";
                 cmd.Parameters.AddWithValue("$state",state.ToJsonString());cmd.ExecuteNonQuery();cmd.Parameters.Clear();

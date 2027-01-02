@@ -44,13 +44,14 @@ public static class InPlace
         catch (Exception e) when (e is ContractException or IOException or UnauthorizedAccessException)
         { return new(path,0,0,null,e is ContractException ce ? ce.Code : "source_unavailable"); }
     }
-    public static FileStamp[] Scan(string root)
+    public static FileStamp[] Scan(string root,bool markdownOnly=false)
     {
         var list = new List<FileStamp>(); long size = 0; int visited = 0;
         void Visit(string entry, int depth)
         {
             if (++visited > 20000 || depth > 64) throw new ContractException("scope_too_large");
-            if (depth != 0 && Excluded(Path.GetFileName(entry))) return;
+            string name=Path.GetFileName(entry);
+            if (depth != 0 && (Excluded(name) || markdownOnly && (name.StartsWith('~') || name.EndsWith(".tmp.md",StringComparison.OrdinalIgnoreCase) || name.EndsWith(".part.md",StringComparison.OrdinalIgnoreCase)))) return;
             var attr = File.GetAttributes(entry);
             if ((attr & FileAttributes.ReparsePoint) != 0) { list.Add(new(entry,0,0,null,"links_not_allowed")); return; }
             if ((attr & FileAttributes.Directory) != 0)
@@ -60,6 +61,7 @@ public static class InPlace
             }
             else if (Path.GetExtension(entry).ToLowerInvariant() is ".md" or ".txt")
             {
+                if(markdownOnly && !Same(Path.GetExtension(entry),".md")) return;
                 var item = Inspect(entry); list.Add(item); size += item.Size;
                 if (size > 128L*1024*1024 || list.Count > 2000) throw new ContractException("scope_too_large");
             }

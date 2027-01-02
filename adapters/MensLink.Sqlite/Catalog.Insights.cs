@@ -18,7 +18,8 @@ public sealed partial class Catalog
             validity=x.Invalidated && x.State is ("approved" or "candidate" or "reviewed")?"stale":x.State!="approved"?x.State:
             x.ExpiresAt<=DateTimeOffset.UtcNow?"expired":!valid.TryGetValue(x.SourceId,out var b)||b.RevisionId!=x.RevisionId||b.Replacement!=null?"stale":"current"}).ToArray();
         return new {library_id=Meta(c,"library_id",tx),w.Sequence,w.SearchEnabled,w.Shelves,w.Aliases,
-            pair_file=PairPath(w),
+            pair_file=PairPath(w),has_pair=w.PairHash!=null,w.AutoStart,
+            readers=w.Readers.Select(r=>new {r.Id,r.Name,pair_file=PairPath(w,r)}).ToArray(),
             items=w.Items.Values.Select(Present).ToArray(),
             insights,edges=w.Edges.Select(e=>new {edge=e,current=valid.GetValueOrDefault(e.SourceId)?.RevisionId==e.RevisionId && valid.GetValueOrDefault(e.OtherId)?.RevisionId==e.OtherRevision}).ToArray()};
     }
@@ -75,7 +76,7 @@ public sealed partial class Catalog
                 {
                     if(other.Replacement!=null || b.Replacement!=null && b.Replacement!=other.SourceId) throw new ContractException("replacement_conflict");
                     Invalidate(w,b.SourceId);
-                    b=b with {Replacement=other.SourceId,Grant=null};
+                    b=b with {Replacement=other.SourceId,Grant=null,Readers=null};
                 }
                 else if(b.Replacement==other.SourceId) b=b with {Replacement=null};
                 break;

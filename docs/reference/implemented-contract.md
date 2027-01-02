@@ -1,5 +1,11 @@
 本轮版本和回退口径见 [ADR 0015](../adr/0015-delivery-and-revocation.md)，覆盖早期切片对应限制。
 
+## 2027-01-02 项目连接与持续归档
+
+[ADR 0015](../adr/0015-daily-readers.md) 扩展本机 `knowledge`。写请求带 `expected`（当前 sequence 字符串）：`connect(project)`、`disconnect(id)`、`allow_reader/deny_reader(id,source_id,revision_id)`、`autostart(enabled)`、`unfollow(id)`。独立连接最多 32 个，名称不重复、最多 80 字符。`list` 返回 `readers`（id、name、pair_file）、`auto_start`、`has_pair` 和条目许可 ID；`probe(id)` 仅检查该连接。旧 `probe` 无 id 仍指默认连接。项目桥 `status` 增加非凭据 `connection_id`。离线或失配返回原错误码及不含路径的提示，不新增 MCP 工具或写权限。
+
+`preview/confirm` 加 `kind=follow` 创建或更新持续目录；自动对账先 `check_archive(scope)`，失效时暂停，后以 `kind=sync,scope=范围 ID,path` 预览并携原 token 确认。`pending/review` 分别提示待更新和需复核项；不将旧普通预览升级为持续许可。`shelves` 新增 follow、markdown_only、directory_id，缺省不跟踪。
+
 # 2027-01-01 本地知识合同
 
 新增 `knowledge` 管理接口、只读配对与可选分页、字节映射、人工整理回退。见 [ADR 0014](../adr/0014-local-knowledge.md)。下文旧版限制按各自日期理解。

@@ -2,7 +2,7 @@
 
 `scripts/install_gate.py` 核对本地回执、PR 检查和已装基线，`scripts/check_install_gate.py` 在离线环境测试拒绝条件。`scripts/verify_candidate.py` 在干净导出中验证同包；`scripts/check_dev_switch.py` 用宿主替身、实际 SQLite 和候选 CLI 检查 `install_dev.py` 的安装、升级与回退。见[切换合同](docs/adr/0015-delivery-and-revocation.md)。
 
-`InPlace.cs`、`KnowledgeText.cs` 负责范围、映射和检索特征；`Catalog.Workspace.cs`、`Catalog.Reading.cs`、`Catalog.Insights.cs` 负责事务、读权限和人工提炼。`knowledge.js` 在原工作台调用管理 CLI；只读桥随开发候选冻结。见[ADR 0014](docs/adr/0014-local-knowledge.md)。
+`InPlace.cs`、`KnowledgeText.cs` 负责范围、映射和检索特征；`Catalog.Workspace.cs`、`Catalog.Reading.cs`、`Catalog.Insights.cs` 负责事务、读权限和人工提炼。`Catalog.Readers.cs` 管理项目配对与许可；`daily.js` 管理归档对账调度和只读配置展示，见 [ADR 0015](docs/adr/0015-daily-readers.md)。`knowledge.js` 在原工作台调用管理 CLI；只读桥随开发候选冻结。见[ADR 0014](docs/adr/0014-local-knowledge.md)。
 
 浏览器同步由 `integrations/browser` 的 Chrome/Edge 扩展发现收藏并读可见配文。`integrations/obsidian/favorite-sync.js` 创建限时回环接收并锁定用户选择的条数，`FavoriteSync.cs` 和 `Catalog.FavoriteSync.cs` 管理有界运行、批次与重放。见[同步合同](docs/adr/0013-browser-favorite-sync.md)。
 

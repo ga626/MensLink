@@ -1,5 +1,7 @@
 # MensLink
 
+日用开发候选：按项目独立授权只读连接、按需恢复服务、在确认的 Markdown 目录内持续更新本机索引。见[操作步骤](docs/user/local-knowledge.md)与[迁移边界](docs/adr/0015-daily-readers.md)。不自动注册或扩大助手权限。
+
 当前入口：[独立开发与交付计划](docs/plans/knowledge-delivery.md) · [工作台操作](docs/user/local-knowledge.md) · [验证和升级](docs/development.md) · [本机状态](project_status/current.md)。默认只用本机 Markdown，不需要启动或安装 KR。仅授权连接时才提供只读桥。开发版默认先本地验证、开获批 PR、通过对应提交的两项 CI，再按授权安装验收；通过后合并并复验主线。例外见[开发规范](docs/development.md)；以下分日期描述保留历史限制。
 
 2027-01-01 本地开发候选新增中栏「本地知识」，支持原地索引、中文检索与固定续读、批注和记忆复核、独立只读配对。参见[操作与合成验收](docs/user/local-knowledge.md)。当前安装不随源码更新。以下为原有功能与早期记录。

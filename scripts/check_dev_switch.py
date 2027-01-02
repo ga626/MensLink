@@ -156,6 +156,13 @@ def exercise(candidate, previous=None):
         cli(current,'knowledge',payload=dict(action='pair'))
         invoke('--rollback',blocked='Revoke pairing')
         cli(current,'knowledge',payload=dict(action='unpair'))
+        seq = cli(current,'knowledge',payload=dict(action='list'))['sequence']
+        connection = cli(current,'knowledge',payload=dict(action='connect',project='isolated',expected=str(seq)))
+        invoke('--rollback',blocked='Revoke pairing')
+        reader = connection['readers'][0]
+        assert Path(reader['pair_file']).is_file()
+        cli(current,'knowledge',payload=dict(action='disconnect',id=reader['id'],expected=str(connection['sequence'])))
+        assert not Path(reader['pair_file']).exists()
         cli(current,'withdraw','--source-id',imported['source_id'])
         result = invoke('--rollback')
         restored = dev.previous_install(target,vault)

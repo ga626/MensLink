@@ -1,5 +1,7 @@
 "use strict";
 const path=require('node:path');
+const daily=require('./daily');
+const connected=d=>!!d.pair_file||d.readers?.some(r=>r.pair_file);
 const {spawn}=require('node:child_process');
 const bind=b=>({source_id:b.source_id,revision_id:b.revision_id});
 const ref=b=>({...bind(b),chunk_id:b.chunk_id});
@@ -9,7 +11,15 @@ const explain=x=>states[x]||x;
 function init(plugin){
  const s=plugin.knowledgeState={page:'查找',data:null,fields:{},feedback:'正在复核已授权文件…',busy:true};
  plugin.register(()=>{s.closed=true;stopOwned(s);});
- void plugin.Host.knowledge({action:'refresh'}).then(data=>{s.data=data;s.feedback='';},e=>s.feedback=e.message).finally(()=>{s.busy=false;if(!s.closed)plugin.notifyCollection();});
+ s.ready=plugin.Host.knowledge({action:'refresh'}).then(async data=>{
+  s.data=data;s.feedback='';if(s.closed)return;
+  daily.schedule(plugin,s);
+  const reader=data.readers?.find(r=>r.pair_file);
+  if(data.auto_start&&reader){
+   try{await start(plugin,s,reader.id);s.feedback='项目读服务已恢复。';}
+   catch{s.feedback='未能恢复项目读服务，请到连接页检查。';}
+  }
+ }).catch(e=>s.feedback=e.message).finally(()=>{s.busy=false;if(!s.closed)plugin.notifyCollection();});
 }
 function stopOwned(s){
  s.online=false;s.visible=null;
@@ -18,17 +28,20 @@ function stopOwned(s){
  if(s.server===child)s.server=null;
  return true;
 }
-async function start(plugin,s){
+async function start(plugin,s,id=null){
  if(s.server)throw Error('此窗口已经启动了服务。');
  const config=plugin.config;
- await plugin.Host.knowledge({action:'list'});
+ const latest=await plugin.Host.knowledge({action:'list'});
+ if(s.closed||!connected(latest)||id&&!latest.readers?.some(r=>r.id===id&&r.pair_file))throw Error('请核对配对状态。');
  const child=spawn(path.join(config.candidateRoot,'cli/menslink.exe'),['serve','--data-root',config.dataRoot],{windowsHide:true,env:{...process.env,DOTNET_ROOT:config.runtimeRoot,DOTNET_ROOT_X64:config.runtimeRoot},stdio:'ignore'});
  s.server=child;
  const exited=()=>{if(s.server===child){s.server=null;s.online=false;s.feedback='读服务已停止，请检查是否有其他实例。';if(!s.closed)plugin.notifyCollection();}};
  child.on('error',()=>{if(!child.pid)exited();});child.once('exit',exited);
  let result;
- try{result=await plugin.Host.knowledge({action:'probe'});}catch(error){if(s.server===child)stopOwned(s);throw error;}
- if(s.server!==child)throw Error('未能启动独立实例。');s.online=true;return result;
+ try{result=await plugin.Host.knowledge({action:'probe',id});}catch(error){if(s.server===child)stopOwned(s);throw error;}
+ if(s.server!==child)throw Error('未能启动独立实例。');
+ if(id&&result.connection_id!==id){stopOwned(s);throw Error('连接标识不匹配。');}
+ s.online=true;s.probed=id;return result;
 }
 function render(parent,plugin,draw){
  const s=plugin.knowledgeState,f=s.fields,d=s.data,doc=parent.ownerDocument;
@@ -40,11 +53,11 @@ function render(parent,plugin,draw){
  function button(p,title,fn,primary=false){const n=el(p,'button',title,'mlc-button'+(primary?' mod-cta':''));n.type='button';n.disabled=s.busy;n.dataset.focus='k-'+title+'-'+(p.dataset.id||'');n.addEventListener('click',fn);return n;}
  function field(p,label,key,initial='',multi=false){
   const l=el(p,'label',null,'mlk-field');el(l,'span',label);const n=el(l,multi?'textarea':'input');n.value=f[key]??initial;n.dataset.focus='k-'+key;
-  n.addEventListener('input',()=>{f[key]=n.value;if(['path','project'].includes(key))s.plan=null;});return n;
+  n.addEventListener('input',()=>{f[key]=n.value;if(['path','project'].includes(key))s.plan=null;if(key==='readerName'&&s.confirm){s.confirm=null;draw();}});return n;
  }
  function pick(p,label,key,values){const l=el(p,'label',null,'mlk-field');el(l,'span',label);const n=el(l,'select');n.dataset.focus='k-'+key;
   for(const [v,t] of values)el(n,'option',t).value=v;n.value=f[key]??values[0][0];n.addEventListener('change',()=>{f[key]=n.value;draw();});return n;}
- const refresh=async()=>{s.data=await action('list');if(!s.data.pair_file)s.online=false;s.result=s.detail=null;s.visible=null;
+ const refresh=async()=>{s.data=await action('list');if(!connected(s.data))s.online=false;s.result=s.detail=null;s.visible=null;
   if(plugin.collectionUI?.catalog){plugin.collectionUI.catalog.hits=[];plugin.collectionUI.catalog.hit=null;}
  };
  const mutate=(name,args={},message)=>busy(async()=>{
@@ -54,7 +67,7 @@ function render(parent,plugin,draw){
   }else await refresh();
   if(['withdraw','forget','pause','resume','relate'].includes(name))await plugin.Refinement?.refreshMemories?.();
   s.confirm=null;
-  if(name==='unpair'&&!stopOwned(s))throw Error('已解除配对，读服务停止失败，请重试停止。');
+  if(['unpair','disconnect'].includes(name)&&!connected(s.data)&&!stopOwned(s))throw Error('已解除配对，读服务停止失败，请重试停止。');
   if(name==='rollback'||name==='organize')for(const key of ['p','t','c','n'])for(const item of d.items)if(name==='rollback'||args.source_id===item.source_id)delete f[key+item.source_id];
  },message);
  const confirm=(p,key,title,fn)=>{if(s.confirm===key){button(p,'确认'+title,fn,true);button(p,'取消',()=>{s.confirm=null;draw();});}else button(p,title,()=>{s.confirm=key;draw();});};
@@ -127,16 +140,29 @@ function render(parent,plugin,draw){
   note(parent,'预览会只读核对所选范围的 MD / TXT 字节。确认后在本机保存索引和修订，不改写原件。');
   const form=bar(parent);field(form,s.move?.id?'移动后的目录路径':s.move?'移动后的文件路径':'文件或文件夹路径','path');field(form,'新项目名称（可选）','project');
   button(form,'浏览',()=>busy(async()=>{const files=await plugin.Host.pickItems();if(files.length!==1)throw Error('请一次选择一项。');f.path=files[0].path;s.plan=null;},''));
-  const params=()=>({path:f.path,project:f.project||null,...(s.move?.id?{id:s.move.id}:s.move?bind(s.move):{})});
-  button(form,'预览范围',()=>busy(async()=>{s.plan=await action('preview',params());},''),true);
+  const params=()=>({path:f.path,project:f.project||null,kind:s.follow?'follow':null,...(s.move?.id?{id:s.move.id}:s.move?bind(s.move):{})});
+  button(form,'预览范围',()=>busy(async()=>{s.plan=null;s.follow=false;s.plan=await action('preview',params());},''),true);
+  if(!s.move)button(form,'预览持续归档',()=>busy(async()=>{
+   s.plan=null;s.follow=true;
+   const root=plugin.config.vaultRoot;
+   if(root&&f.path){const relative=path.relative(f.path,root);if(!relative||(!relative.startsWith('..')&&!path.isAbsolute(relative)))throw Error('请只选择库内专用归档子目录或独立目录。');}
+   s.plan=await action('preview',params());
+  },''));
   if(s.move?.id)note(parent,'请先核实原目录已移走，目录结构与所有已登记文件内容须一致。确认后需重新授权助手。');
   if(s.move)button(form,'取消移动关联',()=>{s.move=s.plan=null;draw();});
   if(s.plan){const p=s.plan,n=row('核对范围 · '+p.files.length+' 项');
+   if(s.follow)note(n,'持续跟踪此目录及子目录的 Markdown。今后新增和改动将自动存为本机修订，不授予助手、不批准记忆。请排除私人笔记。');
    for(const [i,x] of p.files.entries())note(n,`${explain(x.error)||({moved:'位置变更',new:'新增',modified:'修订',unchanged:'未变',withdrawn:'已撤销'})[p.changes[i].change]} · ${x.path}`);
    for(const name of p.missing)note(n,'未见原件 · '+name);
-   button(n,s.move?'确认移动关联':'确认就地索引',()=>busy(async()=>{if(!s.plan)throw Error('范围已变化，请重新预览。');await action('confirm',{...params(),token:p.token});s.plan=s.move=null;await refresh();},'已核对所选范围。'),true);
+   button(n,s.move?'确认移动关联':s.follow?'确认并持续索引':'确认就地索引',()=>busy(async()=>{if(!s.plan)throw Error('范围已变化，请重新预览。');await action('confirm',{...params(),token:p.token});s.plan=s.move=null;await refresh();},'已核对所选范围。'),true);
   }
   for(const shelf of d.shelves){const n=row(shelf.project);note(n,shelf.path);const a=bar(n);a.dataset.id=shelf.id;
+   if(shelf.markdown_only&&!shelf.follow&&shelf.paused)note(n,'已停止跟踪。请核对路径后再恢复，持续归档需重新确认。');
+   if(shelf.follow){
+    note(n,shelf.paused?'持续归档已暂停':'持续归档 · '+(s.archiveStatus?.[shelf.id]||'等待核对'));
+    if(!shelf.paused)button(a,'立即核对归档',()=>busy(()=>daily.reconcile(plugin,s),'已检查持续归档状态。'));
+    button(a,'停止跟踪',()=>mutate('unfollow',{id:shelf.id},'已停止跟踪，保留已索引原件和已有许可。'));
+   }
    if(!shelf.paused)button(a,'预览更新',()=>{f.path=shelf.path;f.project=shelf.project;s.move=s.plan=null;draw();});
    if(!shelf.paused&&d.items.some(b=>b.shelf_id===shelf.id&&b.path!==shelf.path&&b.state!=='ready'))button(a,'关联移动后的目录',()=>{s.move=shelf;f.path='';s.plan=null;parent.scrollTop=0;draw();});
    button(a,shelf.paused?'继续复核':'暂停索引',()=>mutate(shelf.paused?'resume':'pause',{id:shelf.id}));
@@ -144,7 +170,7 @@ function render(parent,plugin,draw){
   }
   const tools=bar(parent);pick(tools,'显示','view',[['all','全部资料'],['starred','我的收藏'],['attention','需要复核']]);button(tools,'检查原件',()=>busy(async()=>{s.data=await action('refresh');s.result=s.detail=null;s.plan=null;s.visible=null;if(plugin.collectionUI?.catalog)Object.assign(plugin.collectionUI.catalog,{hits:[],hit:null,searched:false});}));
   for(const b of d.items){const id=b.source_id;if(f.view==='starred'&&!b.starred||f.view==='attention'&&b.state==='ready'&&!b.map_issue)continue;
-   const n=row(path.basename(b.path));note(n,`${explain(b.state)} · ${b.grant?'此修订已授权助手':'仅本机'} · ${b.project} · ${b.category||b.topics.join('、')||'待分类'}`);note(n,b.path);
+   const n=row(path.basename(b.path));note(n,`${explain(b.state)} · ${[...(b.grant?['默认连接']:[]),...(d.readers||[]).filter(r=>b.readers?.includes(r.id)).map(r=>r.name)].join('、')||'仅本机'} · ${b.project} · ${b.category||b.topics.join('、')||'待分类'}`);note(n,b.path);
    if(b.map_issue)note(n,explain(b.map_issue));if(b.link_count||b.links?.length)note(n,`已核对 ${b.link_count||b.links.length} 段原始字节映射`);
    if(b.note)note(n,(b.note_revision!==b.revision_id?'上版批注：':'批注：')+b.note);
    if(b.state==='withdrawn')continue;const a=bar(n);a.dataset.id=id;
@@ -155,6 +181,11 @@ function render(parent,plugin,draw){
     if(!b.grant&&!b.replacement)confirm(a,'grant'+id,'授权助手读取此版',()=>mutate('grant',bind(b)));
    }else button(a,'关联移动后的文件',()=>{s.move=b;f.path='';s.plan=null;parent.scrollTop=0;draw();});
    if(b.grant)button(a,'收回助手许可',()=>mutate('deny',bind(b)));
+   for(const reader of d.readers||[]){
+    const args={...bind(b),id:reader.id};
+    if(b.readers?.includes(reader.id))button(a,'收回：'+reader.name,()=>mutate('deny_reader',args));
+    else if(reader.pair_file&&b.state==='ready'&&!b.replacement)confirm(a,'allow'+reader.id+id,'授权此版：'+reader.name,()=>mutate('allow_reader',args));
+   }
    confirm(a,'withdraw'+id,'撤销检索',()=>mutate('withdraw',bind(b)));
    if(s.edit===id && b.state==='ready'){
     const fields=bar(n),project=field(fields,'项目','p'+id,b.project),topic=field(fields,'主题，逗号分隔','t'+id,b.topics.join('、')),cat=field(fields,'人工分类','c'+id,b.category||'待分类');
@@ -193,25 +224,42 @@ function render(parent,plugin,draw){
  if(s.page==='连接'){
   const local=row('本机检索');note(local,'检索可独立使用。关闭后仍能整理资料，已登记的读取权限保留。');
   button(local,d.search_enabled?'关闭检索':'启用检索',()=>mutate('enable',{enabled:!d.search_enabled}));
-  const n=row('Codex 只读连接');note(n,`当前库 ${d.library_id}`);note(n,'配对后，助手只能查询已授权的资料。请在“资料与批注”逐份授权。配对不会修改宿主配置。');
-  const a=bar(n);
+  const n=row('Codex 项目连接');note(n,`当前库 ${d.library_id}`);
+  note(n,'每个项目单独配对，初始可见 0 份。在“资料与批注”按项目授权此版。项目名仅供识别，配置只放在对应的可信项目。');
+  const a=bar(n);field(a,'项目名称','readerName');
+  confirm(a,'new-reader','创建项目连接',()=>mutate('connect',{project:f.readerName}));
   if(s.server)button(a,'停止读服务',()=>{s.feedback=stopOwned(s)?'已请求停止。':'读服务停止失败，请重试。';draw();});
-  if(!d.pair_file){
-   if(s.server)note(n,'配对已失效，请先停止本窗口的读服务。');
-   else button(a,'创建配对文件',()=>mutate('pair'),true);
+  const readers=d.readers||[],first=readers.find(r=>r.pair_file);
+  if(connected(d)&&!s.server)button(a,'启动读服务',()=>busy(()=>start(plugin,s,d.pair_file?null:first.id),'读服务已响应。'),true);
+  if(first||d.auto_start){
+   if(d.auto_start)button(a,'关闭自动恢复',()=>mutate('autostart',{enabled:false}));
+   else confirm(a,'restart','随工作台恢复读服务',()=>mutate('autostart',{enabled:true}));
+   note(n,'自动恢复只在此库加载插件时启动本机服务；停止服务不会撤销许可。');
   }
-  else{
-   const command=path.join(plugin.config.runtimeRoot,'dotnet.exe'),bridge=path.join(plugin.config.candidateRoot,'mcp','menslink-mcp.dll');
-   const config=`[mcp_servers.menslink]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([bridge,'--pair-file',d.pair_file])}`;
-   note(n,s.online?'上次检查：服务可用':'尚未确认服务在线');
-   if(!s.server)button(a,'启动读服务',()=>busy(()=>start(plugin,s),'读服务已响应。'),true);
-   button(a,'检查服务',()=>busy(async()=>{s.online=false;const x=await action('probe');s.online=true;s.visible=x.source_count;},'读服务已响应。'));
-   if(s.online&&s.visible!=null)note(n,`上次检查可见 ${s.visible} 份资料`);
-   confirm(a,'unpair','解除配对',()=>mutate('unpair'));
-   const configBox=el(n,'details');el(configBox,'summary','查看宿主配置与启动方式');note(configBox,'由宿主启动下列桥。插件关闭时，可用独立命令启动服务。请将配对文件保留在本机。');
-   el(configBox,'pre',config,'mlk-text');button(configBox,'复制连接配置',()=>busy(()=>navigator.clipboard.writeText(config),'已复制配置。'));
-   el(configBox,'pre',`& "${command}" "${path.join(plugin.config.candidateRoot,'cli','menslink.dll')}" serve --data-root "${plugin.config.dataRoot}"`,'mlk-text');
+  function connectionControls(section,container,file,id){
+   if(!file){note(section,'配对文件失效，请解除此连接。');return;}
+   button(container,'检查服务',()=>busy(async()=>{s.online=false;const x=await action('probe',{id});s.online=true;s.probed=id;s.visible=x.source_count;},'读服务已响应。'));
+   if(s.online&&s.probed===id&&s.visible!=null)note(section,`上次检查可见 ${s.visible} 份资料`);
+   const box=el(section,'details');el(box,'summary','查看项目配置与启动方式');
+   note(box,'仅在该项目的 .codex/config.toml 使用，不要提交。先发现 menslink，调用 status 核对库和可见数。换版或重新配对后请更新配置。');
+   const config=daily.connection(plugin.config,file);
+   el(box,'pre',config,'mlk-text');button(box,'复制连接配置',()=>busy(()=>navigator.clipboard.writeText(config),'已复制配置。'));
+   el(box,'pre',`& "${path.join(plugin.config.runtimeRoot,'dotnet.exe')}" "${path.join(plugin.config.candidateRoot,'cli','menslink.dll')}" serve --data-root "${plugin.config.dataRoot}"`,'mlk-text');
   }
+  for(const r of readers){
+   const section=row(r.name),buttons=bar(section);buttons.dataset.id=r.id;
+   note(section,'连接标识：'+r.id);
+   note(section,`已授权 ${d.items.filter(x=>x.readers?.includes(r.id)).length} 份，实际可见数以检查服务为准。`);
+   connectionControls(section,buttons,r.pair_file,r.id);
+   confirm(buttons,'disconnect'+r.id,'解除项目连接',()=>mutate('disconnect',{id:r.id}));
+  }
+  const legacy=row('默认连接（兼容旧版）'),legacyBar=bar(legacy);
+  note(legacy,'“授权助手读取此版”只给默认连接。多个项目不可共用默认配置来隔离资料。');
+  if(d.pair_file||d.has_pair){
+   connectionControls(legacy,legacyBar,d.pair_file,null);
+   confirm(legacyBar,'unpair','解除配对',()=>mutate('unpair'));
+  }else if(s.server&&!first)note(legacy,'配对已失效，请先停止本窗口的读服务。');
+  else button(legacyBar,'创建配对文件',()=>mutate('pair'));
   const b=row('数据库快照');note(b,'回退仅恢复相同修订的项目、主题、分类、批注和收藏。不恢复许可或批准。原件需单独备份。');
   const list=async()=>{s.backups=(await plugin.Host.backup({operation:'list'})).backups;};
   const controls=bar(b);button(controls,'创建快照',()=>busy(async()=>{await plugin.Host.backup({operation:'create'});await list();}));button(controls,'查看快照',()=>busy(list,''));

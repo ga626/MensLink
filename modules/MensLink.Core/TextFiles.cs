@@ -120,6 +120,23 @@ public static class TextFiles
 
     private static string Hash(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
 
+    // A path can point at a different folder after an offline replacement. Bind
+    // subscriptions to a directory handle, not the current contents or mtime.
+    public static string DirectoryIdentity(string path)
+    {
+        if (!OperatingSystem.IsWindows()) throw new ContractException("path_unsupported");
+        Guard(System.IO.Path.GetDirectoryName(path)!,path);
+        const uint shareAll=7, openExisting=3, directory=0x02000000, openLink=0x00200000;
+        using var handle=CreateFileW(path,0,shareAll,IntPtr.Zero,openExisting,directory|openLink,IntPtr.Zero);
+        if(handle.IsInvalid || !GetFileInformationByHandle(handle,out var info) ||
+            ((FileAttributes)info.Attributes & (FileAttributes.ReparsePoint|FileAttributes.Directory))!=FileAttributes.Directory ||
+            (info.IndexHigh==0 && info.IndexLow==0)) throw new ContractException("archive_directory_required");
+        return $"{info.Volume:x8}{info.IndexHigh:x8}{info.IndexLow:x8}{info.Creation.dwHighDateTime:x8}{info.Creation.dwLowDateTime:x8}";
+    }
+
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
+    private static extern SafeFileHandle CreateFileW(string name,uint access,uint share,IntPtr security,uint creation,uint flags,IntPtr template);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct FileInformation
     {

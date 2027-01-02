@@ -48,7 +48,7 @@ try
         {
             var local = new Catalog(Required("--data-root"));
             var input = Wire.Parse<KnowledgeRequest>(json);
-            var result = input.Action=="probe" ? Wire.Parse<System.Text.Json.JsonElement>(await local.Probe()) : local.Knowledge(input);
+            var result = input.Action=="probe" ? Wire.Parse<System.Text.Json.JsonElement>(await local.Probe(input.Id)) : local.Knowledge(input);
             Console.WriteLine(Wire.Serialize(result));
             if (result is System.Text.Json.JsonElement value && value.TryGetProperty("error",out _)) return 2;
         }

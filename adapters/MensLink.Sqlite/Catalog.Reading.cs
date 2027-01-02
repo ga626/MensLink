@@ -33,7 +33,14 @@ public sealed partial class Catalog
         Dictionary<string,object?> response,string select,string epoch)
     {
         var w=workspace??new();
-        if(agent && (workspace!=null || q.Pair!=null) && (q.Pair==null || InPlace.Digest(q.Pair)!=w.PairHash || PairPath(w)==null)) throw new ContractException("pair_required");
+        Reader? reader=null;
+        if(agent && (workspace!=null || q.Pair!=null))
+        {
+            string digest=InPlace.Digest(q.Pair??throw new ContractException("pair_required"));
+            if(digest!=w.PairHash)
+                reader=w.Readers.Find(r=>r.Hash==digest)??throw new ContractException("pair_required");
+            if(PairPath(w,reader)==null) throw new ContractException("pair_required");
+        }
         if(q.Operation is not ("status" or "fetch" or "search") || q.Limit is <1 or >Wire.MaxLimit || q.Mode is not (null or "hybrid" or "lexical" or "semantic") || q.OutlinePage<0) throw new ContractException("invalid_argument");
         if(q.EndChar!=null && q.Operation!="fetch") throw new ContractException("invalid_argument");
         if(q.Operation!="status" && !w.SearchEnabled) throw new ContractException("search_disabled");
@@ -53,7 +60,11 @@ public sealed partial class Catalog
             {
                 string id=rows.GetString(0),rev=rows.GetString(3),captured=rows.GetString(4);
                 var b=w.Items.GetValueOrDefault(id);
-                if(agent && (b==null ? !rows.GetBoolean(2) : b.Grant!=rev || rev!=b.RevisionId)) continue;
+                if(reader!=null)
+                {
+                    if(b==null || b.RevisionId!=rev || b.Readers?.Contains(reader.Id)!=true) continue;
+                }
+                else if(agent && (b==null ? !rows.GetBoolean(2) : b.Grant!=rev || rev!=b.RevisionId)) continue;
                 if(b!=null)
                 {
                     if(!Current(b)) { pending++;continue; }
@@ -71,7 +82,7 @@ public sealed partial class Catalog
                 docs[id]=new(id,rev,rows.GetString(1),captured,text,b);
             }
         }
-        string key=CursorKey(q,epoch,generation,agent,InPlace.Digest(string.Join(',',docs.Keys)));
+        string key=CursorKey(q,epoch,generation,agent,InPlace.Digest(reader?.Id+":"+string.Join(',',docs.Keys)));
         response["index_state"]=!w.SearchEnabled?"disabled":pending>0?"needs_check":docs.Count>0?"ready":
             Scalar(c,tx,"SELECT 1 FROM sources WHERE withdrawn=0 LIMIT 1")==null?"not_indexed":"no_visible_sources";
         if(File.Exists(Path.Combine(Root,"index.active")))
@@ -95,7 +106,8 @@ public sealed partial class Catalog
         {
             response["source_count"]=docs.Count;response["pending_count"]=pending;
             response["capabilities"]=new[]{"md_utf8","txt_utf8","lexical","local_concepts","cursor","outline","continuous_text","source_map_v1"};
-            response["paired"]=PairPath(w)!=null;
+            response["paired"]=PairPath(w,reader)!=null;
+            if(reader!=null) response["connection_id"]=reader.Id;
         }
         else if(q.Operation=="fetch")
         {
