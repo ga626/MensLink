@@ -35,6 +35,10 @@ try
     await using var client = await McpClient.CreateAsync(transport, cancellationToken: timeout.Token);
     var tools = await client.ListToolsAsync(cancellationToken: timeout.Token);
     Assert(tools.Select(t => t.Name).OrderBy(x => x).SequenceEqual(new[] { "fetch", "search", "status" }), "tools/list exactly search fetch status");
+    foreach (var tool in tools)
+        Assert(tool.ProtocolTool.Annotations is
+            { ReadOnlyHint: true, DestructiveHint: false, IdempotentHint: true, OpenWorldHint: false },
+            $"tools/list {tool.Name} declares read-only local access");
     async Task<JsonElement> Call(string name, Dictionary<string, object?> args)
     {
         var result = await client.CallToolAsync(name, args, cancellationToken: timeout.Token);

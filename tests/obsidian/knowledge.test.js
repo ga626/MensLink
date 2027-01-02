@@ -76,7 +76,14 @@ async function client(t,pair){
   lines.on('line',handle);send({method,params,id});
  });}
  await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'local-test',version:'1'}});send({method:'notifications/initialized'});
- assert.deepEqual((await rpc('tools/list',{})).tools.map(x=>x.name).sort(),['fetch','search','status']);
+ const {tools}=await rpc('tools/list',{});
+ assert.deepEqual(tools.map(x=>x.name).sort(),['fetch','search','status']);
+ for(const {name,annotations} of tools){
+  assert.equal(annotations?.readOnlyHint,true,`${name}: readOnlyHint`);
+  assert.equal(annotations.destructiveHint,false,`${name}: destructiveHint`);
+  assert.equal(annotations.idempotentHint,true,`${name}: idempotentHint`);
+  assert.equal(annotations.openWorldHint,false,`${name}: openWorldHint`);
+ }
  return async (name,args)=>JSON.parse((await rpc('tools/call',{name,arguments:args})).content[0].text);
 }
 test('独立 MCP：空库、灰鲸拒绝、松针、分页、固定续读、撤权、断线与重连',async t=>{

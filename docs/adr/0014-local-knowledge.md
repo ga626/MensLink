@@ -16,6 +16,7 @@
 - `list/refresh` 查看或复核，`pause/resume/forget` 用范围 `id`。`grant/deny/withdraw` 用 `source_id,revision_id`；助手授权仅适用当前修订。`enable` 用 `enabled`；`pair/unpair/probe` 生成、撤销配对或实际询问服务。仅在同一 Windows 用户内使用，配对不隔离同用户恶意程序。
 - `organize` 用 `project,topics,kind,text,enabled`，分别表示项目、主题、类别、批注和收藏；`relate` 加 `other_id,other_revision,kind`（related/conflict/replaced_by/remove）。`alias` 以 `text,topics` 配置本机别名。`extract` 由固定三元组产生原句候选。`review/reject/approve/revoke` 指定候选 `id`，复核给 `text`，批准给 `scope` 和可选 `expires_at,other_id`。`rollback` 使用快照 `id`。整理、复核、批准及回退提交 `expected`（list.sequence 转字符串），冲突后重新加载。
 - `read` 嵌套 `read:{operation,library_id,...}`，使用本机权限。MCP 桥独立从 `--pair-file` 读取本机配对信息，向 `serve` 的同用户管道发出 `status/search/fetch`。空新参数不发给旧服务。未启用工作区时保留旧版授权导入路径；已启用时不接受无配对的管道请求。状态中的可读范围不等同全库规模。
+- 2027-01-02：`tools/list` 对 `status/search/fetch` 显式返回 `annotations`：`readOnlyHint=true`、`destructiveHint=false`、`idempotentHint=true`、`openWorldHint=false`。三个操作只读已限定的本机库，重复调用没有写入副作用；原件和授权变化时结果可以不同。这些提示不授予访问权，也不替代宿主审批。旧客户端可以忽略，参数、返回正文、配对和数据格式不变，无需迁移。
 
 ## 阅读与交接
 
