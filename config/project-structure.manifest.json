@@ -188,6 +188,434 @@
     {
       "path": "DESIGN.md",
       "kind": "file"
+    },
+    {
+      "path": "scripts/install_dev.py",
+      "kind": "file"
+    },
+    {
+      "path": "docs/user/development-version.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/user/frontend-prototype.md",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/assistant.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/assistant.css",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/host.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/picker.ps1",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0005-obsidian-native-assistant.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/assistant.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/picker.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/processing.js",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/SelectionPreparation.cs",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/picker.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/picker-window.ps1",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/selection.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "PRODUCT.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0006-collection-workbench.md",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/collection.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/collection.css",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CollectionContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CollectionStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/collection.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/plans/frontend-final-prototype.md",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/workflow.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/workflow.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/OrganizationContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "apps/MensLink.Cli/ScenarioOrganizationProvider.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/organization.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/organization-host.js",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/prepare_scenarios.py",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/organization.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/development/prototype-scenarios.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/ai-responses.json",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/会议纪要与改进记录.txt",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/资料归档项目复盘.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/阅读方法摘录.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/项目资料包/视频字幕.vtt",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/scenarios/项目资料包/资料清单.csv",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/RefinementContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/RefinementStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/refinement-host.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/refinement.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/refinement.css",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/refinement.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0007-refinement-tasks.md",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/prepare_refinement_scenarios.py",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CollectionQueueContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CollectionQueueStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/collection-queue.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/collection-queue.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/distillation.js",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/MemoryContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/MemoryStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0008-local-refinement-memory.md",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CatalogContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/MemoryEvidence.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Publications.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0009-catalog-publication-memory-evidence.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/plans/implementation-route.md",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CollectionReadContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/BackupContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CollectionReadStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CatalogBackup.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0010-bounded-background-read.md",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/CollectionRelinkContracts.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/CollectionRelinkStore.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0011-confirmed-source-relink.md",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/FavoriteSheet.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Favorites.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/favorites.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/favorites-legacy.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorites.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorites-projection.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/favorites/收藏清单-首次.tsv",
+      "kind": "file"
+    },
+    {
+      "path": "tests/fixtures/favorites/收藏清单-更新.tsv",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0012-local-favorite-import.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/user/platform-favorites.md",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorites-ui.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/browser",
+      "kind": "directory"
+    },
+    {
+      "path": "integrations/browser/manifest.json",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/favorite-sync.js",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/FavoriteSync.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.FavoriteSync.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/browser/runner.html",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/browser/runner.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorite-browser.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorite-sync-bridge.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/favorite-sync.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0013-browser-favorite-sync.md",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Insights.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Readers.cs",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/daily.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0015-daily-readers.md",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Workspace.cs",
+      "kind": "file"
+    },
+    {
+      "path": "adapters/MensLink.Sqlite/Catalog.Reading.cs",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/InPlace.cs",
+      "kind": "file"
+    },
+    {
+      "path": "modules/MensLink.Core/KnowledgeText.cs",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0014-local-knowledge.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/user/local-knowledge.md",
+      "kind": "file"
+    },
+    {
+      "path": "integrations/obsidian/knowledge.js",
+      "kind": "file"
+    },
+    {
+      "path": "tests/obsidian/knowledge.test.js",
+      "kind": "file"
+    },
+    {
+      "path": "docs/plans/knowledge-delivery.md",
+      "kind": "file"
+    },
+    {
+      "path": "docs/adr/0015-delivery-and-revocation.md",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/verify_candidate.py",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/install_gate.py",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/check_install_gate.py",
+      "kind": "file"
+    },
+    {
+      "path": "scripts/check_dev_switch.py",
+      "kind": "file"
     }
   ],
   "inherited_documents": [
@@ -210,8 +638,8 @@
   "not_yet_implemented": [
     "完整Obsidian管理插件",
     "PDF/网页解析",
-    "持久任务",
-    "平台同步",
-    "安装器"
+    "独立全队列调度",
+    "平台正式授权与在线同步验收",
+    "稳定自包含安装器"
   ]
 }

@@ -35,6 +35,10 @@ try
     await using var client = await McpClient.CreateAsync(transport, cancellationToken: timeout.Token);
     var tools = await client.ListToolsAsync(cancellationToken: timeout.Token);
     Assert(tools.Select(t => t.Name).OrderBy(x => x).SequenceEqual(new[] { "fetch", "search", "status" }), "tools/list exactly search fetch status");
+    foreach (var tool in tools)
+        Assert(tool.ProtocolTool.Annotations is
+            { ReadOnlyHint: true, DestructiveHint: false, IdempotentHint: true, OpenWorldHint: false },
+            $"tools/list {tool.Name} declares read-only local access");
     async Task<JsonElement> Call(string name, Dictionary<string, object?> args)
     {
         var result = await client.CallToolAsync(name, args, cancellationToken: timeout.Token);
@@ -45,6 +49,13 @@ try
     Assert(status.GetProperty("source_count").GetInt32() == 1, "MCP status reads approved library");
     var unknown = await Call("status", new() { ["library_id"] = library, ["path"] = "outside" });
     Assert(unknown.GetProperty("error").GetString() == "invalid_argument", "MCP unknown arguments rejected before IPC");
+    var basicSearch = new Dictionary<string, object?> { ["library_id"] = library, ["query"] = "E_POLICY_403", ["max_chars"] = 20000 };
+    var atLimit = await Call("search", basicSearch);
+    Assert(atLimit.GetProperty("hits").GetArrayLength() > 0, "legacy search accepts 20000 characters");
+    basicSearch["max_chars"] = 20001;
+    var overLimit = await Call("search", basicSearch);
+    Assert(overLimit.GetProperty("error").GetString() == "invalid_argument" &&
+        overLimit.GetProperty("hint").GetString()!.Contains("20000"), "legacy search retains its smaller budget and explains recovery");
     var search = await Call("search", new() { ["library_id"] = library, ["query"] = "E_POLICY_403" });
     var hit = search.GetProperty("hits")[0];
     Assert(hit.GetProperty("excerpt").GetString()!.Contains("E_POLICY_403"), "MCP search returns actual fixture");

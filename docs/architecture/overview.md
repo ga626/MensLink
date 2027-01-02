@@ -1,3 +1,5 @@
+本轮版本和回退口径见 [ADR 0015](../adr/0015-delivery-and-revocation.md)，覆盖早期切片对应限制。
+
 # 架构与数据主权
 
 状态：第一阶段开发架构；2026-10-20。完整产品方向继承 v0.3 第 4、7、8 节，本文明确当前实现与后续职责。
@@ -36,6 +38,14 @@ P1 将正文、索引和指针置于一个事务，减少样机一致性问题�
 来源身份与内容身份分开；同正文不同来源不能合并授权。重复导入同源同 hash 复用修订；正文变化产生新修订；旧 fetch 不悄悄指向当前版。撤销及 `local_only` 在返回前复核；索引不是权限权威。默认不给 Agent 私人正文，CLI 显式 `--allow-agent` 才登记授权。
 
 所有字符预算按序列化后的完整 JSON 计算；出处不能因预算不足而被删除。当前没有续取游标和语义排序，结果给出 `truncated` 及 `deterministic_source_order_p1`。不能用少量合成命中宣称整体中文召回或性能达标。
+
+## Obsidian 原生呈现
+
+2026-10-23 的原生笔记路线保留；2026-10-26 明确界面分工：中栏收集仓库、队列与集中审阅，右侧整理助手限定当前／所选笔记范围并预检、创建和跟踪同一个持久提炼任务。报告正文只有中栏一套审阅，阅读编辑使用原生 Markdown。`assistant.js` 复用现有 `Refinement` 和收集入口；`host.js` 通过 Vault API 新建 Markdown，再以原生 Markdown view 打开。Windows 选择助手只返回位置与类型；`processing.js` 经 stdin 调用冻结 CLI 的 `prepare-selection/verify-selection`，Core 限定展开、读取 UTF-8 及复核 hash。插件不直接写数据库；这些 Vault 笔记没有自动获得 Core 台账修订或固定引用身份。
+
+上文“无持久队列”为2026-10-20架构切片。后续已接入独立的收集和提炼任务表，入口经 processing／CLI 到 SQLite，不反向侵入 Core；当前实现以[实现合同](../reference/implemented-contract.md)为准。此轮只修复 UI 入口，不迁移存储或变更协议。
+
+版本、索引仍由正式 Core / SQLite / 管理通道负责，后续接入不得把前端来源卡当证据权威。人工编辑归用户所有，自动更新必须补齐人改保护。见 [ADR 0005](../adr/0005-obsidian-native-assistant.md)。
 
 ## 后续扩展
 

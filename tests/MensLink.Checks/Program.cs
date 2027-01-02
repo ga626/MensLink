@@ -191,6 +191,91 @@ Check("旧库补索引保留修订引用且再次导入幂等", () =>
     legacy.Withdraw(original["source_id"]!.ToString()!);
     Assert(Read(legacy, "跨块升级").GetProperty("hits").GetArrayLength() == 0);
 });
+
+Check("后台读取范围、内核租约与崩溃接续", () =>
+{
+    string data = Path.Combine(work, "worker-data"); new Catalog(data).Initialize();
+    string file = Path.Combine(sourceRoot, "后台合成.md"); File.WriteAllText(file, "后台可恢复正文😀");
+    var entry = new CollectionStore(data).Execute(new("add", Items: [new("后台合成.md", file)])).Entries[0];
+    var jobs = new CollectionQueueStore(data);
+    var job = jobs.Execute(new("create", CollectionId: entry.Id, State: "queued", Payload: Wire.Parse<JsonElement>(Wire.Serialize(new { input = entry.Input })))).Tasks[0];
+    var reads = new CollectionReadStore(data);
+    JsonElement State() => Wire.Parse<JsonElement>(Wire.Serialize(reads.Execute(new("status", job.Id)))).GetProperty("read");
+    reads.Execute(new("request", job.Id)); Assert(State().GetProperty("state").GetString() == "pending");
+    using (var activeLease = new FileStream(Path.Combine(data,"collection-worker.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        Assert(reads.Drain() == 0, "不能抢占活着的读取者");
+    using (var db = new SqliteConnection($"Data Source={Path.Combine(data,"catalog.sqlite")};Pooling=False"))
+    {
+        db.Open(); using var cmd = db.CreateCommand();
+        cmd.CommandText = "UPDATE collection_reads SET state='reading',owner='dead-process',attempt=1,updated_at='2099-01-01'"; cmd.ExecuteNonQuery();
+    }
+    Assert(reads.Drain() == 1); var state=State(); Assert(state.GetProperty("state").GetString() == "ready");
+    Assert(state.GetProperty("attempt").GetInt32() == 2, "不依赖墙上时钟超时来接续死进程");
+    Assert(state.GetProperty("result").GetProperty("entries")[0].GetProperty("text").GetString() == "后台可恢复正文😀");
+    Assert(new Catalog(data).Read(new("status", new Catalog(data).LibraryId),false).Contains("\"source_count\":0"));
+    long generation=state.GetProperty("generation").GetInt64(); reads.Execute(new("cancel",job.Id));
+    Assert(State().GetProperty("result").ValueKind==JsonValueKind.Null); Assert(reads.Drain()==0);
+    reads.Execute(new("request",job.Id)); Assert(State().GetProperty("generation").GetInt64()>generation);
+    jobs.Execute(new("save",Id:job.Id,ExpectedRevision:job.Revision,State:"stopped",Payload:job.Payload));
+    Assert(reads.Drain()==0); Assert(State().GetProperty("state").GetString()=="cancelled");
+    Reject("collection_changed",()=>reads.Execute(new("request",job.Id)));
+    var other = jobs.Execute(new("create",CollectionId:entry.Id,State:"queued",Payload:Wire.Parse<JsonElement>(Wire.Serialize(new {input=entry.Input with {Path=source}})))).Tasks[0];
+    Reject("outside_scope",()=>reads.Execute(new("request",other.Id)));
+    var backupList=Wire.Parse<JsonElement>(Wire.Serialize(new CatalogBackup(data).Execute(new("list"))));
+    Assert(backupList.GetProperty("backups").GetArrayLength()==1,"首次增表前创建一致快照");
+});
+Check("数据库快照校验、只恢复新副本与拒绝损坏", () =>
+{
+    string data=Path.Combine(work,"backup-data");var original=new Catalog(data);original.Initialize();
+    var imported=original.Import(TextFiles.Preview(sourceRoot,source),true);
+    var queue=new CollectionQueueStore(data);var e=new CollectionStore(data).Execute(new("add",Items:[new("合成",source)])).Entries[0];
+    queue.Execute(new("create",CollectionId:e.Id,State:"queued",Payload:Wire.Parse<JsonElement>(Wire.Serialize(new{input=e.Input}))));
+    var backups=new CatalogBackup(data);var backup=backups.Create();
+    backups.Execute(new("verify",Id:backup.Id));
+    var hit=Read(original,"人工").GetProperty("hits")[0];
+    original.Withdraw(imported["source_id"]!.ToString()!);
+    string target=Path.Combine(work,"restored-copy");backups.Execute(new("restore-copy",Id:backup.Id,TargetRoot:target));
+    var restored=new Catalog(target);Assert(restored.LibraryId==original.LibraryId);Assert(Read(restored,"人工").GetProperty("hits").GetArrayLength()==0,"恢复旧库不得重新授权助手");
+    Assert(Wire.Parse<JsonElement>(restored.Read(new("search",restored.LibraryId,Query:"人工"),agent:false)).GetProperty("hits").GetArrayLength()==1,"本机保留可核对的旧数据");
+    Assert(Read(original,"人工").GetProperty("hits").GetArrayLength()==0,"不覆盖运行库");
+    Assert(new CollectionQueueStore(target).Execute(new("list")).Paused);
+    Assert(new CollectionQueueStore(target).Execute(new("list")).Tasks[0].State=="paused");
+    Reject("restore_target_exists",()=>backups.Execute(new("restore-copy",Id:backup.Id,TargetRoot:target)));
+    File.AppendAllText(Path.Combine(data,"backups",backup.Id,"catalog.sqlite"),"corrupt");
+    Reject("backup_invalid",()=>backups.Execute(new("verify",Id:backup.Id)));
+});
+
+Check("真实后台进程中断后释放锁并接续相同请求", () =>
+{
+    string data=Path.Combine(work,"killed-worker-data"),inputs=Path.Combine(work,"killed-worker-inputs");
+    new Catalog(data).Initialize();Directory.CreateDirectory(inputs);
+    for(int i=0;i<100;i++)File.WriteAllText(Path.Combine(inputs,$"{i:D3}.md"),"# 中断合成资料\n"+new string('测',13000));
+    var e=new CollectionStore(data).Execute(new("add",Items:[new("中断合成范围",inputs,IsFolder:true)])).Entries[0];
+    var j=new CollectionQueueStore(data).Execute(new("create",CollectionId:e.Id,State:"queued",Payload:Wire.Parse<JsonElement>(Wire.Serialize(new{input=e.Input})))).Tasks[0];
+    var reads=new CollectionReadStore(data);reads.Execute(new("request",j.Id));
+    string executable=Environment.GetEnvironmentVariable("MENSLINK_SELECTION_CLI")??Path.Combine(repo,"apps/MensLink.Cli/bin/Debug/net10.0/menslink.exe");
+    var info=new System.Diagnostics.ProcessStartInfo(executable){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+    info.ArgumentList.Add("collection-worker");info.ArgumentList.Add("--data-root");info.ArgumentList.Add(data);
+    using var process=System.Diagnostics.Process.Start(info)!;
+    var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();bool sawReading=false;string? owner=null;
+    try
+    {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        while(clock.ElapsedMilliseconds<15000&&!process.HasExited)
+        {
+            using var db=new SqliteConnection($"Data Source={Path.Combine(data,"catalog.sqlite")};Pooling=False");db.Open();
+            using var cmd=db.CreateCommand();cmd.CommandText="SELECT owner FROM collection_reads WHERE state='reading'";owner=cmd.ExecuteScalar() as string;
+            if(owner is not null){sawReading=true;process.Kill();break;}
+            Thread.Sleep(1);
+        }
+        process.WaitForExit(5000);Assert(sawReading,"未观察到读取中，不能把已完成进程冒充中断");
+        Assert(reads.Drain()==1);var final=Wire.Parse<JsonElement>(Wire.Serialize(reads.Execute(new("status",j.Id)))).GetProperty("read");
+        Assert(final.GetProperty("state").GetString()=="ready");Assert(final.GetProperty("attempt").GetInt32()==2);
+        Assert(final.GetProperty("result").GetProperty("entries").GetArrayLength()==100);
+        File.WriteAllText(Path.Combine(work,"worker-kill.json"),Wire.Serialize(new{process_id=process.Id,observed_owner=owner,exited=process.HasExited,exit_code=process.ExitCode,attempt=2,result="ready",stdout=stdout.GetAwaiter().GetResult(),stderr=stderr.GetAwaiter().GetResult()}));
+    }
+    finally{if(!process.HasExited){process.Kill();process.WaitForExit();}}
+});
 var receipt = new { schema = "menslink-local-checks/v1", result = failed == 0 ? "passed" : "failed", checks = results,
     environment = new { os = Environment.OSVersion.ToString(), framework = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription },
     limitations = new[] { "本机合成样本，不是用户体验验收", "未验证Win11、PDF、Obsidian实际加载、Codex Desktop原生工具卡", "没有性能或中文总体召回率结论" } };

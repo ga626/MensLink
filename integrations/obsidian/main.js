@@ -1,353 +1,183 @@
 "use strict";
 
-const { Plugin, ItemView, Notice, setIcon } = require("obsidian");
-const VIEW = "menslink-workbench";
+const { Plugin, PluginSettingTab, ItemView, setIcon, TFile, TFolder } = require("obsidian");
+const VIEW = "menslink-dev-workbench";
+const COLLECTION_VIEW = "menslink-dev-collection";
 
-const MESSAGES = {
-  invalid_argument: "请输入 1–500 个字符的字面查询。",
-  preview_not_configured: "预览尚未配置，请从项目预览入口创建合成测试库。",
-  unexpected_vault: "此预览只允许在它创建的合成 Vault 中运行。",
-  candidate_mismatch: "预览文件与冻结源码不一致，请重新生成预览。",
-  incompatible_library: "资料库身份或协议不一致，请重新打开项目预览。",
-  library_not_initialized: "测试资料库不存在，请从预览入口重新创建。",
-  service_unavailable: "本地查询程序未响应。检查预览文件后点击“重新连接”。",
-  version_not_found_or_not_authorized: "这个版本已不可读取，请重新检索。",
-  policy_changed: "资料权限已变化，请重新检索。",
-  index_unavailable: "资料库暂时不可读取，请稍后重新连接。",
-  budget_too_small: "命中超过读取预算，请缩短查询或选择更具体的词。",
-};
-const message = e => MESSAGES[e.code] || "读取未完成，请重新连接后再试。";
-
-function el(parent, tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  parent.append(node);
-  return node;
-}
-
-function button(parent, label, icon, handler, className = "") {
-  const b = el(parent, "button", className);
-  b.type = "button";
-  if (icon) { const i = el(b, "span", "ml-icon"); i.setAttribute("aria-hidden", "true"); setIcon(i, icon); }
-  el(b, "span", "", label);
-  b.addEventListener("click", handler);
-  return b;
-}
-
-class Workbench extends ItemView {
+class PrototypeWorkbench extends ItemView {
+  constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
   getViewType() { return VIEW; }
-  getDisplayText() { return "MensLink 资料工作台"; }
-  getIcon() { return "library"; }
-
-  constructor(leaf, plugin) {
-    super(leaf);
-    this.plugin = plugin;
-    this.hits = [];
-    this.sourceId = "";
-    this.searchGeneration = 0;
-    this.detailGeneration = 0;
-    this.activeHit = null;
-    this.epoch = null;
-    this.closed = false;
-  }
-
+  getDisplayText() { return "MensLink 开发版 · 整理助手"; }
+  getIcon() { return "folder-input"; }
   async onOpen() {
-    this.contentEl.empty();
-    this.root = el(this.contentEl, "div", "ml-workbench");
-    const header = el(this.root, "header", "ml-header");
-    const title = el(header, "div", "ml-title-group");
-    el(title, "h1", "", "资料工作台");
-    el(title, "p", "ml-muted", "在来源之间检索，在固定版本中核对。");
-    el(header, "span", "ml-preview-label", "开发预览 · 合成资料");
-    const toolbar = el(this.root, "div", "ml-toolbar");
-    const form = el(toolbar, "form", "ml-search-form");
-    const label = el(form, "label", "ml-search-label", "检索资料");
-    this.input = el(label, "input", "ml-query");
-    this.input.type = "search";
-    this.input.placeholder = "输入中文短词、原句或代码";
-    this.input.value = "引用";
-    this.input.autocomplete = "off";
-    this.submit = button(form, "检索", "search", () => {} , "mod-cta");
-    this.submit.type = "submit";
-    form.addEventListener("submit", event => { event.preventDefault(); void this.search(); });
-    this.reconnect = button(toolbar, "重新连接", "refresh-cw", () => void this.connect());
-    const main = el(this.root, "div", "ml-columns");
-    this.sources = el(main, "nav", "ml-sources");
-    this.sources.setAttribute("aria-label", "合成资料来源");
-    this.results = el(main, "section", "ml-results");
-    this.results.setAttribute("aria-label", "检索结果");
-    this.details = el(main, "section", "ml-detail");
-    this.details.setAttribute("aria-label", "固定版本详情");
-    this.details.setAttribute("aria-busy", "false");
-    const footer = el(this.root, "footer", "ml-footer");
-    this.connection = el(footer, "span", "ml-connection", "正在连接本地资料库…");
-    el(footer, "span", "ml-muted", "只读查询 · 不扫描 Vault · 不向 Agent 外发");
-    this.live = el(this.root, "p", "ml-feedback");
-    this.live.setAttribute("role", "status");
-    this.live.setAttribute("aria-live", "polite");
-    this.resize = new ResizeObserver(([entry]) => {
-      this.root.classList.toggle("ml-narrow", entry.contentRect.width < 900);
-      this.root.classList.toggle("ml-compact", entry.contentRect.width < 600);
-    });
-    this.resize.observe(this.root);
-    this.drawSources();
-    this.emptyDetail();
-    await this.connect();
+    this.contentEl.style.padding = "0";
+    this.prototype = this.plugin.Prototype.mountWorkbench(this.contentEl, this.plugin);
   }
+  async onClose() { this.prototype?.dispose(); }
+}
 
-  async onClose() {
-    this.closed = true;
-    this.searchGeneration++;
-    this.detailGeneration++;
-    this.resize?.disconnect();
-    this.reader?.close();
-  }
+class MensLinkSettings extends PluginSettingTab {
+  display(){this.plugin.Flow.renderSettings(this.containerEl,this.plugin);}
+}
 
-  say(text, error = false) {
-    if (this.closed) return;
-    this.live.textContent = text;
-    this.live.classList.toggle("ml-error", error);
-  }
-
-  observe(value) {
-    if (this.epoch !== null && this.epoch !== value.policy_epoch) {
-      this.hits = [];
-      this.emptyDetail();
-    }
-    this.epoch = value.policy_epoch;
-  }
-
-  async connect() {
-    if (this.connecting) return;
-    this.connecting = true;
-    this.reconnect.disabled = true;
-    this.submit.disabled = true;
-    this.searchGeneration++;
-    this.detailGeneration++;
-    this.reader?.close();
-    this.hits = [];
-    this.emptyDetail();
-    this.drawResults("正在连接本地资料库…");
-    try {
-      this.reader = new this.plugin.Reader(this.plugin.config, this.app.vault.adapter.getBasePath());
-      const status = await this.reader.read("status");
-      if (this.closed) return;
-      this.observe(status);
-      this.connection.textContent = `本地资料库已连接 · ${status.source_count} 个可读来源`;
-      this.root.classList.remove("ml-offline");
-      this.submit.disabled = false;
-      await this.search();
-    } catch (error) {
-      if (this.closed) return;
-      this.root.classList.add("ml-offline");
-      this.connection.textContent = "本地资料库未连接";
-      this.drawResults("暂时无法检索。检查预览文件，再点击“重新连接”。");
-      this.say(message(error), true);
-    } finally {
-      this.connecting = false;
-      if (!this.closed) this.reconnect.disabled = false;
-    }
-  }
-
-  drawSources() {
-    this.sources.replaceChildren();
-    el(this.sources, "h2", "ml-pane-title", "资料来源");
-    const all = button(this.sources, "全部资料", "library", () => this.filter(""), "ml-source");
-    all.setAttribute("aria-pressed", String(!this.sourceId));
-    for (const source of this.plugin.config?.sources || []) {
-      const b = button(this.sources, source.title, "file-text", () => this.filter(source.source_id), "ml-source");
-      b.setAttribute("aria-pressed", String(source.source_id === this.sourceId));
-      el(b, "small", "ml-source-note", source.agent_allowed ? "导入时允许 Agent" : "导入时仅本机");
-    }
-    el(this.sources, "p", "ml-source-help ml-muted", "清单来自本次合成导入回执；点击可筛选已返回命中。完整导入与授权管理仍待接入。");
-  }
-
-  filter(sourceId) {
-    this.sourceId = sourceId;
-    this.drawSources();
-    this.emptyDetail();
-    this.drawResults();
-    const first = this.visibleHits()[0];
-    if (first) void this.openHit(first);
-  }
-
-  visibleHits() { return this.hits.filter(h => !this.sourceId || h.source_id === this.sourceId); }
-
-  async search() {
-    const query = this.input.value.trim();
-    if (!query || [...query].length > 500) { this.say(MESSAGES.invalid_argument, true); this.input.focus(); return; }
-    if (!this.reader || this.closed) return;
-    const generation = ++this.searchGeneration;
-    this.detailGeneration++;
-    this.hits = [];
-    this.emptyDetail();
-    this.submit.disabled = true;
-    this.results.setAttribute("aria-busy", "true");
-    this.drawResults("正在检索固定版本…");
-    this.say("正在检索…");
-    try {
-      const value = await this.reader.read("search", { query });
-      if (generation !== this.searchGeneration || this.closed) return;
-      this.observe(value);
-      this.hits = value.hits;
-      this.query = query;
-      this.truncated = value.truncated;
-      this.drawResults();
-      this.say(value.truncated ? "当前只返回部分命中，请收窄查询；来源筛选也只作用于这一批结果。" : `找到 ${this.hits.length} 个片段。选择命中核对固定版本。`);
-      const first = this.visibleHits()[0];
-      if (first) await this.openHit(first);
-    } catch (error) {
-      if (generation !== this.searchGeneration || this.closed) return;
-      this.drawResults("本次检索未完成，可重新检索或重新连接。");
-      this.say(message(error), true);
-    } finally {
-      if (generation === this.searchGeneration && !this.closed) {
-        this.submit.disabled = false;
-        this.results.setAttribute("aria-busy", "false");
-      }
-    }
-  }
-
-  drawResults(state) {
-    this.results.replaceChildren();
-    const head = el(this.results, "div", "ml-results-head");
-    el(head, "h2", "ml-pane-title", "检索命中");
-    const hits = this.visibleHits();
-    if (!state) el(head, "span", "ml-muted", `${hits.length} 个片段${this.truncated ? " · 部分结果" : ""}`);
-    if (state || !hits.length) {
-      el(this.results, "p", "ml-empty", state || (this.sourceId ? "这个来源没有已返回命中。切回全部资料，或换一个更具体的词。" : "没有找到这个词。试试“引用”“版本”或“本地”。"));
-      return;
-    }
-    for (const hit of hits) {
-      const b = el(this.results, "button", "ml-hit");
-      b.type = "button";
-      b.dataset.chunk = hit.chunk_id;
-      b.setAttribute("aria-pressed", String(this.activeHit?.chunk_id === hit.chunk_id));
-      el(b, "strong", "ml-hit-title", hit.title.replace(/\.(md|txt)$/i, ""));
-      el(b, "span", "ml-hit-location ml-muted", `第 ${hit.locator.line_start}–${hit.locator.line_end} 行 · 固定版本`);
-      const excerpt = el(b, "span", "ml-excerpt");
-      this.highlight(excerpt, hit.excerpt.replace(/^# /, ""));
-      b.addEventListener("click", () => void this.openHit(hit, true));
-    }
-  }
-
-  highlight(parent, text) {
-    const term = this.query || "";
-    const at = term ? text.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1;
-    if (at < 0) { parent.textContent = text.slice(0, 200); return; }
-    const start = Math.max(0, at - 45);
-    parent.append(document.createTextNode((start ? "…" : "") + text.slice(start, at)));
-    el(parent, "mark", "", text.slice(at, at + term.length));
-    parent.append(document.createTextNode(text.slice(at + term.length, at + term.length + 130) + (text.length > at + term.length + 130 ? "…" : "")));
-  }
-
-  emptyDetail() {
-    this.detailGeneration++;
-    this.activeHit = null;
-    if (!this.details) return;
-    this.details.replaceChildren();
-    this.details.setAttribute("aria-busy", "false");
-    el(this.details, "h2", "ml-pane-title", "版本详情");
-    el(this.details, "p", "ml-empty", "选择一个命中，查看固定版本、正文定位和可复制引用。");
-  }
-
-  async openHit(hit, reveal = false) {
-    const generation = ++this.detailGeneration;
-    this.activeHit = null;
-    this.details.replaceChildren();
-    this.details.setAttribute("aria-busy", "true");
-    el(this.details, "p", "ml-empty", "正在读取这个固定版本…");
-    try {
-      const value = await this.reader.read("fetch", hit);
-      if (generation !== this.detailGeneration || this.closed) return;
-      this.observe(value);
-      this.activeHit = value.hit;
-      this.drawDetail(value.hit);
-      this.drawResults();
-      if (reveal && this.root.clientWidth < 600) {
-        this.details.scrollIntoView({ block: "start", behavior: "instant" });
-        this.details.tabIndex = -1;
-        this.details.focus({ preventScroll: true });
-      }
-    } catch (error) {
-      if (generation !== this.detailGeneration || this.closed) return;
-      this.hits = [];
-      this.emptyDetail();
-      this.drawResults("旧命中已清除，请重新检索。");
-      this.say(message(error), true);
-    } finally {
-      if (generation === this.detailGeneration && !this.closed) this.details.setAttribute("aria-busy", "false");
-    }
-  }
-
-  drawDetail(hit) {
-    this.details.replaceChildren();
-    const head = el(this.details, "div", "ml-detail-head");
-    el(head, "h2", "ml-pane-title", "版本详情");
-    this.copyButton = button(head, "复制引用", "copy", () => void this.copyCitation());
-    el(this.details, "h3", "ml-document-title", hit.title.replace(/\.(md|txt)$/i, ""));
-    const meta = el(this.details, "dl", "ml-metadata");
-    const field = (name, value, mono = false) => {
-      el(meta, "dt", "", name);
-      el(meta, "dd", mono ? "ml-mono" : "", value);
-    };
-    field("修订", hit.revision_id.slice(0, 8), true);
-    field("采集时间", new Date(hit.captured_at).toLocaleString("zh-CN", { hour12: false }));
-    field("定位", `第 ${hit.locator.line_start}–${hit.locator.line_end} 行 · 字符 [${hit.locator.start_char}, ${hit.locator.end_char})`);
-    el(this.details, "p", "ml-reading-note ml-muted", "以下为命中片段的规范化正文；定位按 Unicode 字符计数，引用始终绑定这个修订。");
-    const article = el(this.details, "pre", "ml-document", hit.excerpt);
-    article.tabIndex = 0;
-    el(this.details, "h3", "ml-subheading", "引用与来源");
-    el(this.details, "code", "ml-citation", hit.citation);
-    el(this.details, "p", "ml-uri ml-muted", hit.source_uri);
-    const identity = el(this.details, "details", "ml-identity");
-    el(identity, "summary", "", "查看完整版本身份");
-    el(identity, "pre", "ml-identity-data", JSON.stringify({ source_id: hit.source_id, revision_id: hit.revision_id,
-      content_version_id: hit.content_version_id, artifact_id: hit.artifact_id, chunk_id: hit.chunk_id,
-      artifact_sha256: hit.artifact_sha256, candidate_source_sha: this.plugin.config.sourceSha }, null, 2));
-  }
-
-  async copyCitation() {
-    const hit = this.activeHit;
-    const generation = this.detailGeneration;
-    const copyButton = this.copyButton;
-    if (!hit || !copyButton) return;
-    copyButton.disabled = true;
-    try {
-      // 复制前重新读取，避免已撤销资料继续通过旧界面外发。
-      const value = await this.reader.read("fetch", hit);
-      if (this.closed || generation !== this.detailGeneration) return;
-      this.observe(value);
-      await navigator.clipboard.writeText(value.hit.citation);
-      this.say("引用已复制，包含来源、修订、片段和字符范围。");
-    } catch (error) {
-      if (this.closed || generation !== this.detailGeneration) return;
-      if (error.code) {
-        this.hits = [];
-        this.emptyDetail();
-        this.drawResults("旧命中已清除，请重新检索。");
-      }
-      this.say(error.code ? message(error) : "剪贴板不可用，请选择下方引用手动复制。", true);
-    } finally { if (!this.closed) copyButton.disabled = false; }
-  }
+class CollectionView extends ItemView {
+  constructor(leaf,plugin){super(leaf);this.plugin=plugin;}
+  getViewType(){return COLLECTION_VIEW;}
+  getDisplayText(){return "收集仓库 · MensLink 开发版";}
+  getIcon(){return "library";}
+  async onOpen(){this.contentEl.style.padding="0";this.collection=this.plugin.Collection.mount(this.contentEl,this.plugin,setIcon);await this.plugin.refreshCollection();}
+  async onClose(){this.collection?.dispose();}
 }
 
 module.exports = class MensLinkPreview extends Plugin {
   async onload() {
     // Obsidian 的 main.js 在宿主上下文求值，普通相对 require 不以插件目录为根。
     const readerPath = require("node:path").join(this.app.vault.adapter.getBasePath(), this.manifest.dir, "reader.js");
-    this.Reader = require(readerPath).PreviewReader;
-    this.config = await this.loadData();
-    this.registerView(VIEW, leaf => new Workbench(leaf, this));
-    this.addRibbonIcon("library", "MensLink 资料工作台", () => void this.openWorkbench());
-    this.addCommand({ id: "open-workbench", name: "打开资料工作台", callback: () => void this.openWorkbench() });
+    const nodeRequire = require("node:module").createRequire(readerPath);
+    delete nodeRequire.cache[nodeRequire.resolve(readerPath)];
+    this.Reader = nodeRequire(readerPath).PreviewReader;
+    const pluginRoot = require("node:path").dirname(readerPath);
+    const prototypePath = require("node:path").join(pluginRoot, "assistant.js");
+    delete nodeRequire.cache[nodeRequire.resolve(prototypePath)];
+    this.Prototype = nodeRequire(prototypePath);
+    const collectionPath = require("node:path").join(pluginRoot, "collection.js");
+    delete nodeRequire.cache[nodeRequire.resolve(collectionPath)];
+    this.Collection = nodeRequire(collectionPath);
+    const flowPath=require("node:path").join(pluginRoot,"workflow.js");
+    delete nodeRequire.cache[nodeRequire.resolve(flowPath)];
+    this.Flow=nodeRequire(flowPath);
+    const organizationPath=require("node:path").join(pluginRoot,"organization.js");delete nodeRequire.cache[nodeRequire.resolve(organizationPath)];this.Organization=nodeRequire(organizationPath);
+    for(const name of ["daily.js","knowledge.js","favorite-sync.js","favorites.js","favorites-legacy.js","distillation.js","refinement-host.js","refinement.js","collection-queue.js"]){const file=require("node:path").join(pluginRoot,name);delete nodeRequire.cache[nodeRequire.resolve(file)];}
+    this.Knowledge=nodeRequire(require("node:path").join(pluginRoot,"knowledge.js"));
+    this.FavoritesUI=nodeRequire(require("node:path").join(pluginRoot,"favorites.js"));
+    this.RefinementUI=nodeRequire(require("node:path").join(pluginRoot,"refinement.js"));
+    this.organizationAction="classify";this.organizationReview=null;this.aiBusy=false;this.organizationError="";
+    this.collectionReview=null;this.collectionFeedback="";
+    this.collectionEntries=[];this.collectionListeners=new Set();this.collectionSelection=new Set();
+    this.setIcon=setIcon;
+    this.prototypeState=this.Prototype.createState();
+    const hostPath = require("node:path").join(pluginRoot, "host.js");
+    for (const name of ["picker.js", "processing.js", "organization-host.js"]) {
+      const file = require("node:path").join(pluginRoot, name);
+      delete nodeRequire.cache[nodeRequire.resolve(file)];
+    }
+    delete nodeRequire.cache[nodeRequire.resolve(hostPath)];
+    this.Host = nodeRequire(hostPath).createHost(this, pluginRoot, { TFile, TFolder });
+    const style = document.createElement("style");
+    style.dataset.menslinkPrototype = "dev";
+    style.textContent = nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot, "assistant.css"), "utf8");
+    style.textContent += nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot, "collection.css"), "utf8");
+    style.textContent += nodeRequire("node:fs").readFileSync(require("node:path").join(pluginRoot,"refinement.css"),"utf8");
+    document.head.append(style);
+    this.register(() => style.remove());
+    this.config = await this.loadData() || {};
+    this.favoriteListUI={account:this.config.favoriteAccount||"本人",cards:null};
+    const p=this.config?.collectionPrefs||{};
+    this.collectionPrefs={layout:p.layout==="grid"?"grid":"list",filter:["organized","failed","refinement","search","knowledge"].includes(p.filter)?p.filter:"pending",sort:["time","name","type"].includes(p.sort)?p.sort:"time",group:["none","type","source","category"].includes(p.group)?p.group:"none",size:Math.max(120,Math.min(240,Number(p.size)||160))};
+    this.Knowledge.init(this);
+    this.CollectionQueue=this.Host.queue;
+    void this.CollectionQueue.init().catch(error=>{this.collectionQueueError=error.message;this.notifyCollection();});
+    this.Refinement=this.Host.refinement;
+    this.refinementContextPath=this.app.workspace.getActiveFile()?.path;
+    this.registerEvent(this.app.workspace.on("file-open",file=>{if(file?.extension==="md"){this.refinementContextPath=file.path;this.notifyCollection();}}));
+    this.registerEvent(this.app.vault.on("create",file=>this.Refinement.changed(file)));
+    this.registerEvent(this.app.vault.on("modify",file=>this.Refinement.changed(file)));
+    this.registerEvent(this.app.vault.on("delete",file=>this.Refinement.changed(file)));
+    this.registerEvent(this.app.vault.on("rename",(file,oldPath)=>{this.Refinement.changed({path:oldPath});this.Refinement.changed(file);if(oldPath.startsWith("MensLink/收集/已整理/")&&file.path.startsWith("MensLink/收集/已整理/"))void this.Host.catalog({operation:"relocate",vault_root:this.app.vault.adapter.getBasePath(),previous_note_path:oldPath,note_path:file.path}).then(()=>this.CollectionQueue.relocate(oldPath,file.path)).catch(error=>{this.collectionFeedback="笔记已改名；来源映射需核对："+error.message;this.notifyCollection();});}));
+    void this.Refinement.init().catch(error=>{this.refinementLoadError=error.message;this.notifyCollection();});
+    this.addSettingTab(new MensLinkSettings(this.app,this));
+    this.registerView(VIEW, leaf => new PrototypeWorkbench(leaf, this));
+    this.registerView(COLLECTION_VIEW, leaf => new CollectionView(leaf,this));
+    this.addRibbonIcon("folder-input", "MensLink 开发版：打开整理助手", () => void this.openAssistant());
+    this.addCommand({ id: "open-workbench", name: "整理资料到 Obsidian", callback: () => void this.openWorkbench() });
+    this.addCommand({id:"local-knowledge",name:"查找和管理本地知识",callback:async()=>{this.collectionPrefs.filter="knowledge";this.collectionAdding=false;await this.openCollection();this.notifyCollection();}});
+    this.addCommand({id:"open-refinement",name:"打开提炼与记忆",callback:()=>void this.openRefinement()});
+    this.addCommand({ id: "open-collection", name: "打开收集仓库", callback: () => void this.openCollection() });
+    this.addCommand({ id: "open-assistant", name: "打开整理助手", callback: () => void this.openAssistant() });
   }
 
-  async openWorkbench() {
-    let leaf = this.app.workspace.getLeavesOfType(VIEW)[0];
-    if (!leaf) { leaf = this.app.workspace.getLeaf("tab"); await leaf.setViewState({ type: VIEW, active: true }); }
-    this.app.workspace.revealLeaf(leaf);
-    if (!this.config) new Notice(MESSAGES.preview_not_configured);
+  notifyCollection(){for(const listener of this.collectionListeners)listener();}
+  setCollection(snapshot){this.collectionEntries=snapshot.entries;const ids=new Set(snapshot.entries.map(x=>x.id));for(const id of this.collectionSelection)if(!ids.has(id))this.collectionSelection.delete(id);this.collectionError="";this.notifyCollection();}
+  async refreshCollection(){
+    if(this.collectionRefresh)return this.collectionRefresh;
+    this.collectionLoading=true;this.notifyCollection();
+    this.collectionRefresh=(async()=>{try{this.setCollection(await this.Host.collection({operation:"list"}));}catch(e){this.collectionError=e.message;}finally{this.collectionLoading=false;this.collectionRefresh=null;this.notifyCollection();}})();
+    return this.collectionRefresh;
+  }
+  saveCollectionPrefs(){clearTimeout(this.prefsTimer);this.prefsTimer=setTimeout(()=>{this.config.collectionPrefs={...this.collectionPrefs};void this.saveData(this.config).catch(()=>{this.collectionError="显示设置未保存，重新打开后可重试。";this.notifyCollection();});},200);}
+  async removeCollected(ids){if(this.prototypeState.busy)throw Error("请等待当前整理操作完成。");this.setCollection(await this.Host.collection({operation:"remove",ids}));}
+  async organizeCollected(entries){
+    if(this.prototypeState.busy||this.organizing||this.collectionReview||this.organizationReview||this.aiBusy)throw Error("请先完成或返回当前预览。");
+    if(!entries.length||entries.length>100)throw Error("每批请选择1–100项。");
+    this.organizing=true;this.notifyCollection();
+    try{const items=entries.map(e=>({...e.input,kind:e.input.kind==="file"?undefined:e.input.kind,isFolder:e.input.is_folder,collectionId:e.id,collectionRevision:e.revision,selected:true}));
+    const result=await this.Host.prepareItems(items);
+    const plans=this.Prototype.plan(result.items).map(p=>({...p,category:p.category==="待整理"?"收集箱":p.category}));
+    if(!plans.length)throw Error("没有可整理的内容。"+(result.warnings?.join("；")||"所选目录可能为空。"));
+    this.collectionReview={plans,warnings:result.warnings||[],truncated:!!result.truncated,acceptMetadata:false,saving:false};
+    this.collectionPrefs.filter="pending";this.collectionFeedback="预览已准备好，请在中栏确认正文和保存位置。";
+    await this.openCollection();
+    }catch(error){this.collectionFeedback=error.message;throw error;}finally{this.organizing=false;this.notifyCollection();}
+  }
+  async publishCollectionReview(){
+    const r=this.collectionReview;if(!r||r.saving)return;
+    if(r.plans.some(p=>!p.text)&&!r.acceptMetadata)throw Error("请确认接受无正文的来源位置卡。");
+    r.saving=true;this.notifyCollection();
+    try{const result=await this.Host.publish(r.plans.map(p=>({...p,target:this.Prototype.target(p),markdown:this.Prototype.markdown(p)})),{openRecord:false});
+      this.collectionReview=null;this.collectionSelection.clear();this.collectionPrefs.filter="organized";this.saveCollectionPrefs();
+      this.collectionFeedback=`已保存 ${result.items.length} 份笔记。点击“打开笔记”阅读；原件保留原位。`+(result.warning||"");await this.refreshCollection();
+    }catch(error){this.collectionFeedback=error.message;throw error;}finally{r.saving=false;this.notifyCollection();}
+  }
+  openSettings(){this.app.setting.open();this.app.setting.openTabById(this.manifest.id);}
+  async openRefinement(){this.collectionAdding=false;this.collectionPrefs.filter="refinement";this.saveCollectionPrefs();await this.openCollection();this.notifyCollection();}
+  async openRefinementTask(id){
+    if(!this.Refinement.tasks.some(t=>t.id===id))throw Error("任务已不存在，请重新打开任务列表。");
+    const state=this.refinementUI||(this.refinementUI=this.RefinementUI.defaults());
+    if(state.taskId!==id){state.taskDrafts=state.taskDrafts||{};if(state.taskId)state.taskDrafts[state.taskId]={edits:state.edits,approvals:state.approvals};const draft=state.taskDrafts[id];state.edits=draft?.edits||null;state.approvals=draft?.approvals||[];state.feedback="";}
+    state.taskId=id;state.page="detail";
+    if(this.assistantUI){this.assistantUI.taskId=id;this.assistantUI.page="ai";}
+    await this.openRefinement();
+  }
+  async requestOrganization(action){
+    if(this.aiBusy||this.organizing||this.collectionReview||this.organizationReview)throw Error("请先完成或放弃当前预览。");
+    const entries=this.collectionEntries.filter(x=>this.collectionSelection.has(x.id));this.aiBusy=true;this.organizationError="";this.updateStudio();
+    try{this.organizationReview=await this.Host.organizationProposal(entries,action);this.collectionFeedback="建议已准备好，请在中栏核对并确认。";await this.openCollection();}
+    catch(error){this.organizationError=error.message;this.collectionFeedback=error.message;throw error;}finally{this.aiBusy=false;this.updateStudio();}
+  }
+  async applyOrganization(){
+    const r=this.organizationReview;if(!r||r.saving)return;r.saving=true;this.notifyCollection();
+    try{const result=r.proposal.action==="classify"?await this.Host.applyClassification(r):await this.Host.saveOrganizationReport(r,this.Organization.reportMarkdown(r));this.organizationReview=null;this.collectionPrefs.filter="organized";this.collectionFeedback=result.message;this.collectionSelection.clear();await this.refreshCollection();}
+    catch(error){this.collectionFeedback=error.message;throw error;}finally{r.saving=false;this.updateStudio();}
+  }
+  async showReviews(){this.collectionPrefs.filter="pending";this.collectionSelection.clear();await this.openCollection();this.notifyCollection();}
+  updateStudio(){const v=this.app.workspace.getLeavesOfType(VIEW)[0]?.view;if(v?.prototype)v.prototype.render();this.notifyCollection();}
+  async openStudio(page="ai"){
+    if(this.prototypeState.busy)throw Error("请等待当前操作完成。");
+    await this.openRefinement();
+  }
+  async openCollection(){
+    let leaf=this.app.workspace.getLeavesOfType(COLLECTION_VIEW)[0];
+    if(!leaf){leaf=this.app.workspace.getLeaf("tab");await leaf.setViewState({type:COLLECTION_VIEW,active:true});}
+    await this.app.workspace.revealLeaf(leaf);
+  }
+  async beginCollect(location="assistant"){
+    if(this.prototypeState.busy)throw Error("请先完成当前操作。");
+    Object.assign(this.prototypeState,{page:"import",step:0});
+    this.collectionAdding=location==="center";
+    if(this.collectionAdding)await this.openCollection();
+    else{if(this.assistantUI)this.assistantUI.page="import";await this.openAssistant();}
+    this.notifyCollection();
+  }
+  async beginRefinement(action="experience"){const state=this.refinementUI||(this.refinementUI=this.RefinementUI.defaults());Object.assign(state,{page:"new",action,scope:"selection",preflight:null,edits:null,error:"",feedback:""});this.collectionAdding=false;await this.openRefinement();}
+  async openWorkbench(){await this.openCollection();await this.openAssistant();}
+  async openAssistant() {
+    let leaf=this.app.workspace.getLeavesOfType(VIEW)[0];
+    if(!leaf){leaf=this.app.workspace.getRightLeaf(false);if(!leaf)throw Error("无法打开右侧整理助手，请展开 Obsidian 右侧栏后重试。");await leaf.setViewState({type:VIEW,active:true});}
+    await this.app.workspace.revealLeaf(leaf);
+  }
+
+  onunload() {
+    clearTimeout(this.prefsTimer);
+    for (const view of [VIEW,COLLECTION_VIEW]) for (const leaf of this.app.workspace.getLeavesOfType(view)) leaf.detach();
   }
 };

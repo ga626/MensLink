@@ -10,27 +10,44 @@ public static class TextFiles
     public const int MaxBytes = 8 * 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    public static ImportPreview Preview(string root, string path)
+    public static ImportPreview Preview(string root, string path) => Inspect(root, path, false);
+
+    private static ImportPreview Inspect(string root, string path, bool favorites)
     {
         root = System.IO.Path.GetFullPath(root);
         path = System.IO.Path.GetFullPath(path);
         Guard(root, path);
-        if (!new[] { ".txt", ".md" }.Contains(System.IO.Path.GetExtension(path).ToLowerInvariant()))
+        var extension = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        if (favorites ? extension != ".tsv" : extension is not (".txt" or ".md"))
             throw new ContractException("format_not_supported");
         var file = new FileInfo(path);
         if (!file.Exists) throw new ContractException("source_unavailable");
-        if (file.Length > MaxBytes) throw new ContractException("requires_limit_override");
+        if (file.Length > (favorites ? FavoriteSheet.MaxBytes : MaxBytes)) throw new ContractException("requires_limit_override");
         return new(root, path, file.Length, file.LastWriteTimeUtc.Ticks);
     }
 
-    public static TextSnapshot Read(ImportPreview preview)
+    public static TextSnapshot Read(ImportPreview preview) => ReadChecked(preview, false);
+
+    internal static TextSnapshot ReadFavoriteFile(string path)
     {
-        if (Preview(preview.Root, preview.Path) != preview)
+        if (!System.IO.Path.IsPathFullyQualified(path)) throw new ContractException("path_unsupported");
+        string full = System.IO.Path.GetFullPath(path);
+        string root = System.IO.Path.GetDirectoryName(full) ?? throw new ContractException("path_unsupported");
+        return ReadChecked(Inspect(root, full, true), true);
+    }
+
+    private static TextSnapshot ReadChecked(ImportPreview preview, bool favorites) => ReadBytes(preview, favorites, out _);
+    public static TextSnapshot ReadOriginal(ImportPreview preview, out byte[] bytes) => ReadBytes(preview, false, out bytes);
+    private static TextSnapshot ReadBytes(ImportPreview preview, bool favorites, out byte[] bytes)
+    {
+        if (Inspect(preview.Root, preview.Path, favorites) != preview)
             throw new ContractException("changed_since_preview");
         // 只共享读取，读取期间不允许其他句柄写入或删除。
         using var input = new FileStream(preview.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (OperatingSystem.IsWindows())
         {
+            if (!GetFileInformationByHandle(input.SafeFileHandle,out var info) || info.NumberOfLinks!=1)
+                throw new ContractException("links_not_allowed");
             var resolved = new StringBuilder(32768);
             uint length = GetFinalPathNameByHandle(input.SafeFileHandle, resolved, (uint)resolved.Capacity, 0);
             if (length == 0 || length >= resolved.Capacity) throw new ContractException("path_unsupported");
@@ -44,8 +61,8 @@ public static class TextFiles
             throw new ContractException("changed_since_preview");
         using var memory = new MemoryStream();
         input.CopyTo(memory);
-        byte[] bytes = memory.ToArray();
-        if (Preview(preview.Root, preview.Path) != preview) throw new ContractException("changed_since_preview");
+        bytes = memory.ToArray();
+        if (Inspect(preview.Root, preview.Path, favorites) != preview) throw new ContractException("changed_since_preview");
         string text;
         try { text = StrictUtf8.GetString(bytes).TrimStart('\uFEFF'); }
         catch (DecoderFallbackException) { throw new ContractException("encoding_not_supported"); }
@@ -102,6 +119,33 @@ public static class TextFiles
     }
 
     private static string Hash(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
+
+    // A path can point at a different folder after an offline replacement. Bind
+    // subscriptions to a directory handle, not the current contents or mtime.
+    public static string DirectoryIdentity(string path)
+    {
+        if (!OperatingSystem.IsWindows()) throw new ContractException("path_unsupported");
+        Guard(System.IO.Path.GetDirectoryName(path)!,path);
+        const uint shareAll=7, openExisting=3, directory=0x02000000, openLink=0x00200000;
+        using var handle=CreateFileW(path,0,shareAll,IntPtr.Zero,openExisting,directory|openLink,IntPtr.Zero);
+        if(handle.IsInvalid || !GetFileInformationByHandle(handle,out var info) ||
+            ((FileAttributes)info.Attributes & (FileAttributes.ReparsePoint|FileAttributes.Directory))!=FileAttributes.Directory ||
+            (info.IndexHigh==0 && info.IndexLow==0)) throw new ContractException("archive_directory_required");
+        return $"{info.Volume:x8}{info.IndexHigh:x8}{info.IndexLow:x8}{info.Creation.dwHighDateTime:x8}{info.Creation.dwLowDateTime:x8}";
+    }
+
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
+    private static extern SafeFileHandle CreateFileW(string name,uint access,uint share,IntPtr security,uint creation,uint flags,IntPtr template);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileInformation
+    {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
+        public uint Volume, SizeHigh, SizeLow, NumberOfLinks, IndexHigh, IndexLow;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInformation info);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandle(SafeFileHandle file, StringBuilder path, uint size, uint flags);

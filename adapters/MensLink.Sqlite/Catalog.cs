@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 
 namespace MensLink.Sqlite;
 
-public sealed class Catalog
+public sealed partial class Catalog
 {
     public string Root { get; }
     private string Database => Path.Combine(Root, "catalog.sqlite");
@@ -40,17 +40,43 @@ public sealed class Catalog
 
     public Dictionary<string, object?> Import(ImportPreview preview, bool agentAllowed)
     {
+        return ImportSnapshot(TextFiles.Read(preview), new Uri(preview.Path).AbsoluteUri, Path.GetFileName(preview.Path), agentAllowed);
+    }
+
+    private Dictionary<string, object?> ImportSnapshot(TextSnapshot snapshot, string uri, string title, bool agentAllowed, CatalogRequest? publication = null)
+    {
         using var writer = new FileStream(Path.Combine(Root, "writer.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        TextSnapshot snapshot = TextFiles.Read(preview);
         using var c = Open();
         using var tx = c.BeginTransaction();
-        string uri = new Uri(preview.Path).AbsoluteUri;
+        // A registered file has one live identity across legacy import, refinement and knowledge.
+        if (Uri.TryCreate(uri,UriKind.Absolute,out var file) && file.IsFile && LoadWorkspace(c,tx) is Workspace workspace)
+        {
+            var prior=Scalar(c,tx,"SELECT id FROM sources WHERE uri=$uri",("$uri",uri));
+            var item=workspace.Items.Values.FirstOrDefault(x=>InPlace.Same(x.Path,file.LocalPath));
+            if(prior!=null && (workspace.Items.ContainsKey(prior) || item!=null) && prior!=item?.SourceId)
+                throw new ContractException("source_identity_conflict");
+            if(item!=null)
+            {
+                if(item.State=="withdrawn") throw new ContractException("source_withdrawn");
+                if(agentAllowed) throw new ContractException("policy_change_requires_review");
+                if(!Current(item) || item.Hash!=snapshot.RawHash) throw new ContractException("source_changed");
+                uri=Scalar(c,tx,"SELECT uri FROM sources WHERE id=$id",("$id",item.SourceId))!;
+            }
+        }
+        var result = SaveSnapshot(c, tx, snapshot, uri, title, agentAllowed, publication);
+        tx.Commit();
+        return result;
+    }
+
+    private static Dictionary<string, object?> SaveSnapshot(SqliteConnection c, SqliteTransaction tx, TextSnapshot snapshot,
+        string uri, string title, bool agentAllowed, CatalogRequest? publication = null)
+    {
         string? sourceId = Scalar(c, tx, "SELECT id FROM sources WHERE uri=$uri", ("$uri", uri));
         if (sourceId == null)
         {
             sourceId = Guid.NewGuid().ToString();
             Run(c, tx, "INSERT INTO sources(id,uri,title,agent_allowed) VALUES($id,$uri,$title,$allowed)",
-                ("$id", sourceId), ("$uri", uri), ("$title", Path.GetFileName(preview.Path)), ("$allowed", agentAllowed ? 1 : 0));
+                ("$id", sourceId), ("$uri", uri), ("$title", title), ("$allowed", agentAllowed ? 1 : 0));
         }
         else
         {
@@ -95,8 +121,8 @@ public sealed class Catalog
         {
             Run(c, tx, "UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='generation'");
         }
-        tx.Commit();
-        return new() { ["library_id"] = LibraryId, ["source_id"] = sourceId, ["revision_id"] = revisionId,
+        if(publication != null) SavePublication(c,tx,publication,sourceId,revisionId);
+        return new() { ["library_id"] = Meta(c, "library_id", tx), ["source_id"] = sourceId, ["revision_id"] = revisionId,
             ["reused"] = reused, ["agent_allowed"] = agentAllowed, ["raw_sha256"] = snapshot.RawHash };
     }
 
@@ -108,6 +134,12 @@ public sealed class Catalog
         using var tx = c.BeginTransaction();
         if (Scalar(c, tx, "SELECT id FROM sources WHERE id=$id", ("$id", sourceId)) == null)
             throw new ContractException("source_not_found");
+        if(LoadWorkspace(c,tx) is Workspace w && w.Items.TryGetValue(sourceId,out var binding))
+        {
+            Revoke(c,tx,w,binding);
+            StoreWorkspace(c,tx,w);
+            tx.Commit();return;
+        }
         Run(c, tx, "UPDATE sources SET withdrawn=1 WHERE id=$id", ("$id", sourceId));
         Run(c, tx, "UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key IN ('policy_epoch','generation')");
         tx.Commit();
@@ -119,7 +151,7 @@ public sealed class Catalog
         {
             if (!Guid.TryParse(request.LibraryId, out _) || request.LibraryId != LibraryId)
                 throw new ContractException("not_authorized");
-            if (request.MaxChars is < 1024 or > 24000) throw new ContractException("invalid_argument");
+            if (request.MaxChars is < Wire.MinChars or > Wire.MaxChars) throw new ContractException("invalid_argument");
             using var c = Open(readOnly: true);
             using var tx = c.BeginTransaction();
             string epoch = Meta(c, "policy_epoch", tx);
@@ -129,6 +161,12 @@ public sealed class Catalog
                 ["policy_epoch"] = int.Parse(epoch), ["index_generation"] = int.Parse(Meta(c, "generation", tx)),
                 ["engine_mode"] = "lexical", ["truncated"] = false, ["coverage_gaps"] = Array.Empty<string>()
             };
+            string selectHit = SelectHit;
+            if (request.Operation is "fetch" or "search" && Scalar(c,tx,"SELECT name FROM sqlite_master WHERE name='favorite_evidence'") != null)
+                selectHit = FavoriteSelectHit;
+            var workspace=LoadWorkspace(c,tx);
+            if (workspace!=null || request.Mode!=null || request.StartChar!=null || request.EndChar!=null || request.Cursor!=null || request.OutlinePage!=null || request.Project!=null || request.Topic!=null || request.Since!=null || request.Until!=null || request.Operation=="search" && request.SourceId!=null || request.Pair!=null)
+                return ReadWorkspace(c,tx,workspace,request,agent,response,selectHit,epoch);
             string filter = agent ? " AND s.agent_allowed=1" : "";
             switch (request.Operation)
             {
@@ -141,14 +179,14 @@ public sealed class Catalog
                     response["stage"] = "development_foundation";
                     break;
                 case "search":
-                    if (string.IsNullOrWhiteSpace(request.Query) || Wire.Length(request.Query) > Wire.MaxQueryCodePoints || request.Limit is < 1 or > 20 || request.MaxChars > 20000)
+                    if (string.IsNullOrWhiteSpace(request.Query) || Wire.Length(request.Query) > Wire.MaxQueryCodePoints || request.Limit is < 1 or > Wire.MaxLimit || request.MaxChars > Wire.MaxBasicSearchChars)
                         throw new ContractException("invalid_argument");
                     bool shortQuery = Wire.Length(request.Query) < 3;
                     if (shortQuery && int.Parse(Scalar(c, tx, "SELECT count(*) FROM chunks ch JOIN revisions r ON ch.revision_id=r.id JOIN sources s ON r.source_id=s.id WHERE s.withdrawn=0 AND s.revision_id=r.id" + filter)!) > 10000)
                         throw new ContractException("short_query_scope_too_large");
                     string condition = shortQuery ? "instr(lower(ch.text),lower($query))>0"
                         : "ch.id IN (SELECT chunk_id FROM chunk_fts WHERE chunk_fts MATCH $query)";
-                    using (var command = Command(c, tx, SelectHit + " WHERE s.withdrawn=0 AND s.revision_id=r.id AND " + condition + filter + " ORDER BY s.id,ch.start_char LIMIT $limit"))
+                    using (var command = Command(c, tx, selectHit + " WHERE s.withdrawn=0 AND s.revision_id=r.id AND " + condition + filter + " ORDER BY s.id,ch.start_char LIMIT $limit"))
                     {
                         command.Parameters.AddWithValue("$query", shortQuery ? request.Query : "\"" + request.Query.Replace("\"", "\"\"") + "\"");
                         command.Parameters.AddWithValue("$limit", request.Limit + 1);
@@ -173,7 +211,7 @@ public sealed class Catalog
                 case "fetch":
                     if (!Guid.TryParse(request.SourceId, out _) || !Guid.TryParse(request.RevisionId, out _) || !Guid.TryParse(request.ChunkId, out _))
                         throw new ContractException("invalid_argument");
-                    using (var command = Command(c, tx, SelectHit + " WHERE s.id=$source AND r.id=$revision AND ch.id=$chunk AND s.withdrawn=0" + filter))
+                    using (var command = Command(c, tx, selectHit + " WHERE s.id=$source AND r.id=$revision AND ch.id=$chunk AND s.withdrawn=0" + filter))
                     {
                         command.Parameters.AddWithValue("$source", request.SourceId);
                         command.Parameters.AddWithValue("$revision", request.RevisionId);
@@ -200,7 +238,7 @@ public sealed class Catalog
 
     private const string SelectHit = """
         SELECT s.id,s.title,s.uri,r.id,r.version_id,r.artifact_id,r.captured_at,r.text_hash,
-          ch.id,ch.text,ch.start_char,ch.end_char,ch.line_start,ch.line_end
+          ch.id,ch.text,ch.start_char,ch.end_char,ch.line_start,ch.line_end,s.revision_id
         FROM sources s JOIN revisions r ON r.source_id=s.id JOIN chunks ch ON ch.revision_id=r.id
         """;
 
@@ -211,9 +249,10 @@ public sealed class Catalog
         return new()
         {
             ["source_id"] = source, ["title"] = row.GetString(1), ["source_uri"] = row.GetString(2),
-            ["revision_id"] = revision, ["content_version_id"] = row.GetString(4), ["artifact_id"] = row.GetString(5),
+            ["revision_id"] = revision, ["is_current"] = row.GetString(14) == revision, ["content_version_id"] = row.GetString(4), ["artifact_id"] = row.GetString(5),
             ["captured_at"] = row.GetString(6), ["artifact_sha256"] = row.GetString(7), ["chunk_id"] = chunk,
-            ["excerpt"] = row.GetString(9), ["text_kind"] = "native_text", ["coverage"] = "native_text_complete",
+            ["excerpt"] = row.GetString(9), ["text_kind"] = row.FieldCount > 15 && !row.IsDBNull(15) ? row.GetString(15) : "native_text",
+            ["coverage"] = row.FieldCount > 16 && !row.IsDBNull(16) ? row.GetString(16) : "native_text_complete",
             ["locator"] = new { kind = "text", start_char = start, end_char = end, line_start = row.GetInt32(12), line_end = row.GetInt32(13) },
             ["citation"] = $"menslink:{source}/{revision}/{chunk}#chars={start}-{end}", ["locator_target"] = "normalized_artifact"
         };
